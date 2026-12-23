@@ -17,14 +17,33 @@
   "build": {
     "appId": "local.orchestrator",
     "files": [
-      "out/**"
+      "out/**",
+      "!node_modules/node-pty/{build,deps,scripts,src,third_party,typings}/**",
+      "!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**",
+      "!node_modules/node-addon-api/**",
+      "!**/*.{pdb,map}"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**"
     ],
+    "electronLanguages": [
+      "en-US"
+    ],
     "npmRebuild": false,
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     }
   },
   "dependencies": {
