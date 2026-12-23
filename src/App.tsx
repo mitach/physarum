@@ -4,13 +4,14 @@ import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
 import { Launcher } from './components/Launcher'
 import { Palette } from './components/Palette'
 import { TabBar } from './components/TabBar'
+import { Worktrees } from './components/Worktrees'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
 import { activeWorkspace, useStore } from './store'
 import { TerminalSession } from './terminals'
 
 export function App() {
-  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice } = useStore()
+  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy } = useStore()
   const focused = activeWorkspace(useStore())?.focused
   const modal = dialog !== null || confirmClose !== null
 
@@ -80,9 +81,10 @@ export function App() {
       {dialog === 'launcher' && <Launcher />}
       {dialog === 'palette' && <Palette />}
       {dialog === 'settings' && <Settings />}
+      {dialog === 'worktrees' && <Worktrees />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}
-      {notice && <div className="notice" role="status">{notice}</div>}
+      {(busy || notice) && <div className="notice" role="status">{busy ?? notice}</div>}
     </div>
   )
 }

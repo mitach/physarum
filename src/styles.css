@@ -151,6 +151,15 @@ kbd {
 .dot.working { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+.branch { padding: 0 6px; height: 19px; border-color: color-mix(in srgb, var(--agent) 45%, transparent); background: none; color: inherit; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree { border-top: 1px solid var(--line); padding: 8px 0; }
+.worktree strong { display: block; font-weight: 600; }
+small { display: block; font-size: 12px; color: var(--dim); }
+.error { color: #f1968c; white-space: pre-wrap; }
+button.danger { border-color: #e5786d; color: #f1968c; }
+.launcher > label.check { flex-direction: row; gap: 9px; align-items: flex-start; color: var(--text); }
+.check input { margin: 3px 0 0; accent-color: var(--signal); }
+.check.off { color: var(--dim); }
 .flag { color: var(--signal); font-weight: 600; flex: none; }
 .pane-tools { display: flex; margin-left: auto; flex: none; opacity: 0; }
 .pane:hover .pane-tools, .pane.focused .pane-tools, .pane-tools:focus-within { opacity: 1; }
@@ -196,6 +205,7 @@ kbd {
   box-shadow: 0 18px 50px rgb(0 0 0 / 0.5);
 }
 .modal.small { width: 400px; }
+.modal.medium { width: 640px; }
 .modal.wide { width: 860px; }
 .modal::backdrop { background: rgb(8 9 10 / 0.55); }
 .modal-body { padding: 20px; }

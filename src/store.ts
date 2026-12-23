@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { api } from './api'
-import type { Agent, Pane, Preset, SavedState, Shell, Tree, Workspace } from './types'
+import type { Agent, Pane, Preset, SavedState, Shell, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -17,6 +17,8 @@ export const DEFAULT_AGENTS: Agent[] = [
 ]
 
 export const BUILT_IN_AGENTS = new Set(DEFAULT_AGENTS.map((a) => a.id))
+
+export const shortBranch = (branch: string) => branch.replace(/^physarum\//, '')
 
 const uid = () => crypto.randomUUID()
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
@@ -34,6 +36,8 @@ interface State extends SavedState {
   generation: Record<string, number>
   confirmClose: string | null
   notice: string | null
+  /** Shown while something slow happens. */
+  busy: string | null
 }
 
 export const useStore = create<State>()(() => ({
@@ -54,7 +58,8 @@ export const useStore = create<State>()(() => ({
   status: {},
   generation: {},
   confirmClose: null,
-  notice: null
+  notice: null,
+  busy: null
 }))
 
 const get = useStore.getState
@@ -111,26 +116,70 @@ export function notify(notice: string): void {
   noticeTimer = setTimeout(() => set({ notice: null }), 4000)
 }
 
+/** Make a pane, in a worktree of its own when asked. Terminals always share the folder. */
+async function preparePane(kind: string, cwd: string, isolate?: boolean): Promise<Pane> {
+  const agent = kind.startsWith('shell:') ? undefined : get().agents.find((a) => a.id === kind)
+  if (!isolate || !agent?.command) return newPane(kind, cwd)
+  const made = await api.createWorktree(cwd, agent.name)
+  return { ...newPane(kind, made.cwd), worktree: { path: made.path, branch: made.branch } }
+}
+
+/** Remove the worktrees of closed panes, except those that still hold work. */
+async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<void> {
+  const open = get().workspaces.flatMap((w) => Object.values(w.panes))
+  const branches = new Map(closed.flatMap((p) => (p.worktree ? [[p.worktree.branch, p.worktree.path] as const] : [])))
+  const kept: string[] = []
+  for (const [branch, path] of branches) {
+    if (open.some((p) => p.cwd === path || p.cwd.startsWith(`${path}\\`))) continue
+    // On an error the worktree is still there, so it counts as kept.
+    const left = await api.removeWorktree(cwd, branch, false).catch(() => true)
+    if (left) kept.push(shortBranch(branch))
+  }
+  if (kept.length) notify(`Kept ${kept.join(', ')}, which still ${kept.length === 1 ? 'has' : 'have'} work in ${kept.length === 1 ? 'it' : 'them'}. Find it under Worktrees.`)
+}
+
+function hasRoom(w: Workspace): boolean {
+  if (ids(w.tree).length < MAX_PANES) return true
+  notify(`A tab holds up to ${MAX_PANES} panes. Open a new tab for more.`)
+  return false
+}
+
 export const actions = {
   /** Open `tabs` tabs, each tiling the requested number of every agent. */
-  launch({ name, cwd, tabs, counts }: Omit<Preset, 'id'>): void {
-    const s = get()
+  async launch({ name, cwd, tabs, counts, isolate }: Omit<Preset, 'id'>): Promise<void> {
+    if (get().busy) return
+    let s = get()
     const kinds = paneKinds(s).flatMap(({ key }) => Array<string>(counts[key] ?? 0).fill(key)).slice(0, MAX_PANES)
     if (!kinds.length) return
+    const rows: Pane[][] = []
+    if (isolate) set({ busy: 'Creating worktrees...' })
+    try {
+      for (let i = 0; i < tabs; i++) {
+        const row: Pane[] = []
+        rows.push(row)
+        for (const kind of kinds) row.push(await preparePane(kind, cwd, isolate))
+      }
+    } catch (e) {
+      await releaseWorktrees(cwd, rows.flat())
+      return notify(`Could not create a worktree. ${e}`)
+    } finally {
+      set({ busy: null })
+    }
+    s = get()
     const base = name.trim() || folderName(cwd)
     const taken = new Set(s.workspaces.map((w) => w.name))
-    const created = Array.from({ length: tabs }, (): Workspace => {
+    const created = rows.map((panes): Workspace => {
       let label = base
       for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
       taken.add(label)
-      const panes = kinds.map((k) => newPane(k, cwd))
       return {
         id: uid(),
         name: label,
         cwd,
         tree: grid(panes.map((p) => p.id)),
         panes: Object.fromEntries(panes.map((p) => [p.id, p])),
-        focused: panes[0].id
+        focused: panes[0].id,
+        isolate
       }
     })
     set({
@@ -147,23 +196,59 @@ export const actions = {
   quickLaunch(kind: string, count: number): void {
     const cwd = activeWorkspace()?.cwd ?? get().recentDirs[0]
     if (!cwd) return set({ dialog: 'launcher' })
-    actions.launch({ name: '', cwd, tabs: 1, counts: { [kind]: count } })
+    void actions.launch({ name: '', cwd, tabs: 1, counts: { [kind]: count }, isolate: activeWorkspace()?.isolate })
   },
 
-  addPane(kind: string, edge?: Edge): void {
+  async addPane(kind: string, edge?: Edge, isolate = activeWorkspace()?.isolate): Promise<void> {
     const w = activeWorkspace()
     if (!w) return set({ dialog: 'launcher' })
-    if (ids(w.tree).length >= MAX_PANES) return notify(`A tab holds up to ${MAX_PANES} panes. Open a new tab for more.`)
+    if (get().busy || !hasRoom(w)) return
     const from = w.focused ? w.panes[w.focused] : undefined
-    const pane = newPane(kind, from?.cwd ?? w.cwd)
-    const all = [...ids(w.tree), pane.id]
+    const isAgent = !!get().agents.find((a) => a.id === kind)?.command
+    // A terminal joins the focused pane's worktree; another agent never should.
+    const cwd = from && !(from.worktree && isAgent) ? from.cwd : w.cwd
+    if (isolate && isAgent) set({ busy: 'Creating a worktree...' })
+    try {
+      const pane = await preparePane(kind, cwd, isolate)
+      if (!isAgent && from?.worktree) pane.worktree = from.worktree
+      actions.placePane(w.id, pane, edge)
+    } catch (e) {
+      notify(`Could not create a worktree. ${e}`)
+    } finally {
+      set({ busy: null })
+    }
+  },
+
+  placePane(workspaceId: string, pane: Pane, edge?: Edge): void {
+    const w = get().workspaces.find((x) => x.id === workspaceId)
+    if (!w) return void releaseWorktrees(pane.cwd, [pane])
     patch(w.id, () => ({
       panes: { ...w.panes, [pane.id]: pane },
       // Without a direction, re-tile so panes added in a row stay usable sizes.
-      tree: edge ? insert(w.tree, w.focused, pane.id, edge) : grid(all),
+      tree: edge ? insert(w.tree, w.focused, pane.id, edge) : grid([...ids(w.tree), pane.id]),
       focused: pane.id
     }))
     set({ zoomed: null })
+  },
+
+  /** Put an agent back to work in a worktree whose pane was closed. */
+  openWorktree({ path, branch }: Worktree): void {
+    const w = activeWorkspace()
+    if (!w || !hasRoom(w)) return
+    const name = shortBranch(branch).replace(/-\d+$/, '')
+    const agents = get().agents.filter((a) => a.command)
+    const agent = agents.find((a) => a.name.toLowerCase() === name) ?? agents[0]
+    actions.placePane(w.id, { ...newPane(agent?.id ?? 'shell', path), worktree: { path, branch } })
+    set({ dialog: null })
+  },
+
+  /** Show a pane, wherever it is. */
+  reveal(paneId: string): void {
+    const w = get().workspaces.find((x) => x.panes[paneId])
+    if (!w) return
+    set({ dialog: null })
+    actions.activate(w.id)
+    actions.focus(paneId)
   },
 
   closePane(paneId: string): void {
@@ -183,6 +268,7 @@ export const actions = {
       generation: omit(s.generation, [paneId]),
       zoomed: s.zoomed === paneId ? null : s.zoomed
     }))
+    void releaseWorktrees(w.cwd, [w.panes[paneId]])
   },
 
   requestCloseWorkspace(id: string): void {
@@ -194,6 +280,7 @@ export const actions = {
   },
 
   closeWorkspace(id: string): void {
+    const closing = get().workspaces.find((w) => w.id === id)
     set((s) => {
       const i = s.workspaces.findIndex((w) => w.id === id)
       if (i < 0) return s
@@ -210,6 +297,7 @@ export const actions = {
         generation: omit(s.generation, gone)
       }
     })
+    if (closing) void releaseWorktrees(closing.cwd, Object.values(closing.panes))
   },
 
   activate(id: string): void {
@@ -274,9 +362,7 @@ export const actions = {
     for (const w of order) {
       const pane = ids(w.tree).find((p) => s.status[p] === 'attention')
       if (!pane) continue
-      actions.activate(w.id)
-      actions.focus(pane)
-      return
+      return actions.reveal(pane)
     }
     notify('No agents are waiting for you.')
   },

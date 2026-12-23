@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AgentEvent, PaneOutput, SavedState, Shell, SpawnRequest } from './types'
+import type { AgentEvent, PaneOutput, SavedState, Shell, SpawnRequest, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
@@ -21,6 +21,16 @@ export const api = {
   kill: (id: string) => void invoke('pty_kill', { id }),
   onAgentEvent: (cb: (id: string, event: AgentEvent) => void) =>
     void listen<[string, AgentEvent]>('agent:event', ({ payload }) => cb(...payload)),
+
+  /** Null when the folder isn't a git repository with a commit. */
+  gitProject: (dir: string) => invoke<{ branch: string | null } | null>('git_project', { dir }),
+  createWorktree: (dir: string, label: string) =>
+    invoke<{ path: string; cwd: string; branch: string }>('create_worktree', { dir, label }),
+  listWorktrees: (dir: string) => invoke<Worktree[]>('list_worktrees', { dir }),
+  mergeWorktree: (dir: string, branch: string) => invoke<void>('merge_worktree', { dir, branch }),
+  /** Unless `discard` is set, a worktree that still holds work is kept and returned. */
+  removeWorktree: (dir: string, branch: string, discard: boolean) =>
+    invoke<Worktree | null>('remove_worktree', { dir, branch, discard }),
 
   readClipboard: () => invoke<string>('read_clipboard'),
   writeClipboard: (text: string) => void invoke('write_clipboard', { text }),

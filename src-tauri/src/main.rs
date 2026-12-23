@@ -6,8 +6,9 @@ mod hooks;
 mod ptys;
 mod shells;
 mod store;
+mod worktree;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -93,6 +94,31 @@ fn open_external(url: String) -> Result<(), String> {
     open::that_detached(url).map_err(|e| e.to_string())
 }
 
+#[tauri::command(async)]
+fn git_project(dir: String) -> Option<worktree::Project> {
+    worktree::project(Path::new(&dir))
+}
+
+#[tauri::command(async)]
+fn create_worktree(dir: String, label: String) -> Result<worktree::Created, String> {
+    worktree::create(Path::new(&dir), &label)
+}
+
+#[tauri::command(async)]
+fn list_worktrees(dir: String) -> Result<Vec<worktree::Worktree>, String> {
+    worktree::list(Path::new(&dir))
+}
+
+#[tauri::command(async)]
+fn merge_worktree(dir: String, branch: String) -> Result<(), String> {
+    worktree::merge(Path::new(&dir), &branch)
+}
+
+#[tauri::command(async)]
+fn remove_worktree(dir: String, branch: String, discard: bool) -> Result<Option<worktree::Worktree>, String> {
+    worktree::remove(Path::new(&dir), &branch, discard)
+}
+
 /// Show a Windows notification. Clicking it brings the pane forward.
 #[tauri::command(async)]
 fn notify(app: AppHandle, title: String, body: String, pane: String) -> Result<(), String> {
@@ -148,6 +174,11 @@ fn main() {
             read_clipboard,
             write_clipboard,
             open_external,
+            git_project,
+            create_worktree,
+            list_worktrees,
+            merge_worktree,
+            remove_worktree,
             notify,
             quit
         ])

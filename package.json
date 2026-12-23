@@ -1,6 +1,6 @@
 {
   "name": "physarum",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Tiled terminal workspaces for running many AI coding agents side by side",
   "scripts": {
@@ -10,7 +10,7 @@
     "build:web": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/layout.test.ts && cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:e2e": "tauri build --no-bundle && node --test tests/panes.e2e.test.mjs tests/restore.e2e.test.mjs tests/shells.e2e.test.mjs"
+    "test:e2e": "tauri build --no-bundle && node --test tests/panes.e2e.test.mjs tests/restore.e2e.test.mjs tests/shells.e2e.test.mjs tests/worktrees.e2e.test.mjs"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.13.0",

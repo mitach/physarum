@@ -28,6 +28,17 @@ export interface Pane {
   shell?: string
   /** Claude conversation id, so the pane can resume after a restart. */
   sessionId?: string
+  /** Set when the pane works in its own copy of the project. */
+  worktree?: { path: string; branch: string }
+}
+
+export interface Worktree {
+  path: string
+  branch: string
+  /** Files with uncommitted changes. */
+  changed: number
+  /** Commits the project's branch doesn't have. */
+  ahead: number
 }
 
 export interface Workspace {
@@ -37,6 +48,8 @@ export interface Workspace {
   tree: Tree | null
   panes: Record<string, Pane>
   focused: string | null
+  /** Agents added to this tab each get a git worktree. */
+  isolate?: boolean
 }
 
 export interface Preset {
@@ -46,6 +59,7 @@ export interface Preset {
   tabs: number
   /** Panes per tab, keyed by PaneKind. */
   counts: Record<string, number>
+  isolate?: boolean
 }
 
 export interface SavedState {

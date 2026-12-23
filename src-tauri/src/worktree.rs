@@ -1,0 +1,299 @@
+//! One git worktree per agent, so agents in the same project can't overwrite each other.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+use serde::Serialize;
+
+const PREFIX: &str = "physarum/";
+
+/// Git locks the repository while adding worktrees, and names are picked by looking
+/// at what exists, so changes happen one at a time.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Serialize)]
+pub struct Project {
+    /// What is checked out in the project folder. None when HEAD is detached.
+    branch: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Created {
+    path: PathBuf,
+    /// The same subfolder of the project, inside the worktree.
+    cwd: PathBuf,
+    branch: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Worktree {
+    path: PathBuf,
+    branch: String,
+    /// Files with uncommitted changes, including new ones.
+    changed: usize,
+    /// Commits the project folder's branch doesn't have.
+    ahead: usize,
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        command.env_remove(name);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command.output().map_err(|e| format!("Could not run git: {e}"))?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim_end().to_string();
+    if output.status.success() {
+        return Ok(text(&output.stdout));
+    }
+    // Merge conflicts are reported on stdout.
+    let message = [text(&output.stderr), text(&output.stdout)].into_iter().find(|m| !m.is_empty());
+    Err(message.unwrap_or_else(|| "git failed".into()))
+}
+
+fn native(path: &str) -> PathBuf {
+    if cfg!(windows) { path.replace('/', "\\").into() } else { path.into() }
+}
+
+/// Every checkout of the repository with its branch. The main one comes first.
+fn checkouts(dir: &Path) -> Result<Vec<(PathBuf, Option<String>)>, String> {
+    let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
+    for line in git(dir, &["worktree", "list", "--porcelain"])?.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            found.push((native(path), None));
+        } else if let (Some(branch), Some(last)) = (line.strip_prefix("branch refs/heads/"), found.last_mut()) {
+            last.1 = Some(branch.to_string());
+        }
+    }
+    Ok(found)
+}
+
+fn describe(dir: &Path, path: PathBuf, branch: String) -> Result<Worktree, String> {
+    let changed = git(&path, &["status", "--porcelain"])?.lines().count();
+    let ahead = git(dir, &["rev-list", "--count", &format!("HEAD..refs/heads/{branch}")])?.parse().map_err(|_| "Unexpected reply from git")?;
+    Ok(Worktree { path, branch, changed, ahead })
+}
+
+fn find(dir: &Path, branch: &str) -> Result<Option<Worktree>, String> {
+    if !branch.starts_with(PREFIX) {
+        return Err(format!("{branch} was not created by Physarum"));
+    }
+    let found = checkouts(dir)?.into_iter().find(|(_, b)| b.as_deref() == Some(branch));
+    found.map(|(path, _)| describe(dir, path, branch.to_string())).transpose()
+}
+
+/// None when the folder isn't in a repository with at least one commit.
+pub fn project(dir: &Path) -> Option<Project> {
+    git(dir, &["rev-parse", "--verify", "--quiet", "HEAD"]).ok()?;
+    Some(Project { branch: git(dir, &["symbolic-ref", "--short", "--quiet", "HEAD"]).ok() })
+}
+
+/// Start a branch from the project's current commit and check it out beside the project.
+pub fn create(dir: &Path, label: &str) -> Result<Created, String> {
+    let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+    let slug: String = label.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let slug = match slug.trim_matches('-') {
+        "" => "agent",
+        slug => slug,
+    };
+    let (main, _) = checkouts(dir)?.into_iter().next().ok_or("Not a git repository")?;
+    let name = main.file_name().ok_or("The repository has no folder name")?.to_string_lossy().into_owned();
+    let parent = main.with_file_name(format!("{name}.worktrees"));
+
+    let mut number = 1;
+    let (path, branch) = loop {
+        let branch = format!("{PREFIX}{slug}-{number}");
+        let path = parent.join(format!("{slug}-{number}"));
+        let taken = git(dir, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
+        if !taken && !path.exists() {
+            break (path, branch);
+        }
+        number += 1;
+    };
+    git(dir, &["worktree", "add", "-b", &branch, &path.to_string_lossy(), "HEAD"])?;
+    let inside = path.join(native(&git(dir, &["rev-parse", "--show-prefix"])?));
+    let cwd = if inside.is_dir() { inside } else { path.clone() };
+    Ok(Created { path, cwd, branch })
+}
+
+pub fn list(dir: &Path) -> Result<Vec<Worktree>, String> {
+    checkouts(dir)?
+        .into_iter()
+        .filter_map(|(path, branch)| Some((path, branch.filter(|b| b.starts_with(PREFIX))?)))
+        .filter(|(path, _)| path.is_dir())
+        .map(|(path, branch)| describe(dir, path, branch))
+        .collect()
+}
+
+/// Merge into the branch checked out in the project folder. A conflict undoes the merge.
+pub fn merge(dir: &Path, branch: &str) -> Result<(), String> {
+    let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+    let worktree = find(dir, branch)?.ok_or("That worktree no longer exists")?;
+    if worktree.changed > 0 {
+        return Err("It has uncommitted changes. Commit them first.".into());
+    }
+    if !git(dir, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
+        return Err("The project folder has uncommitted changes. Commit or stash them first.".into());
+    }
+    git(dir, &["merge", "--no-edit", branch]).map(|_| ()).map_err(|error| {
+        let conflicts = git(dir, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
+        if git(dir, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_ok() {
+            let _ = git(dir, &["merge", "--abort"]);
+        }
+        if conflicts.is_empty() { error } else { format!("Nothing was merged. These files conflict: {}", conflicts.lines().collect::<Vec<_>>().join(", ")) }
+    })
+}
+
+/// Wait until no program is using a folder. Windows refuses to rename one that is in
+/// use, while deleting it would remove some files before failing.
+fn wait_until_free(path: &Path) -> Result<(), String> {
+    let mut probe = path.as_os_str().to_owned();
+    probe.push(".closing");
+    for _ in 0..25 {
+        if std::fs::rename(path, &probe).is_ok() {
+            return std::fs::rename(&probe, path).map_err(|e| format!("Could not restore {}: {e}", path.display()));
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    Err(format!("A program is still using {}", path.display()))
+}
+
+/// Remove a worktree and its branch. Unless `discard` is set, one that still holds
+/// work is left alone and returned.
+pub fn remove(dir: &Path, branch: &str, discard: bool) -> Result<Option<Worktree>, String> {
+    let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(Worktree { path, .. }) = find(dir, branch)? else { return Ok(None) };
+    wait_until_free(&path)?;
+    // Look for work only now that nothing can still be writing.
+    let Some(worktree) = find(dir, branch)? else { return Ok(None) };
+    if !discard && (worktree.changed > 0 || worktree.ahead > 0) {
+        return Ok(Some(worktree));
+    }
+    let target = path.to_string_lossy();
+    let mut args = vec!["worktree", "remove", &target];
+    if discard {
+        args.push("--force");
+    }
+    git(dir, &args)?;
+    git(dir, &["branch", "-D", branch])?;
+    // Only succeeds once the last worktree is gone.
+    let _ = path.parent().map(std::fs::remove_dir);
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn repo() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("my project");
+        fs::create_dir_all(root.join("app")).unwrap();
+        for args in [&["init", "-b", "main"][..], &["config", "user.name", "Test"], &["config", "user.email", "test@example.com"], &["config", "commit.gpgsign", "false"]] {
+            git(&root, args).unwrap();
+        }
+        (dir, root)
+    }
+    fn commit(dir: &Path, file: &str, text: &str) {
+        fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", "-A"]).unwrap();
+        git(dir, &["commit", "-m", file]).unwrap();
+    }
+
+    #[test]
+    fn only_repositories_with_a_commit_qualify() {
+        let (dir, root) = repo();
+        assert!(project(dir.path()).is_none());
+        assert!(project(&root).is_none());
+        commit(&root, "app/a.txt", "1");
+        assert_eq!(project(&root).unwrap().branch.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn agents_get_separate_folders_beside_the_project() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let one = create(&root.join("app"), "Claude").unwrap();
+        let two = create(&root, "Claude").unwrap();
+        assert_eq!((one.branch.as_str(), two.branch.as_str()), ("physarum/claude-1", "physarum/claude-2"));
+        assert!(one.path.ends_with("my project.worktrees/claude-1"));
+        assert_eq!(one.cwd, one.path.join("app"), "keeps the subfolder");
+        assert!(git(&root, &["status", "--porcelain"]).unwrap().is_empty(), "the project stays clean");
+        assert!(create(&root, "../ My Agent!").unwrap().path.ends_with("my-agent-1"));
+    }
+
+    #[test]
+    fn work_is_kept_until_merged_then_cleaned_up() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let made = create(&root, "Claude").unwrap();
+        fs::write(made.path.join("new.txt"), "x").unwrap();
+        assert_eq!(remove(&root, &made.branch, false).unwrap().unwrap().changed, 1);
+        assert!(merge(&root, &made.branch).unwrap_err().contains("uncommitted"));
+
+        commit(&made.path, "new.txt", "x");
+        let kept = remove(&root, &made.branch, false).unwrap().unwrap();
+        assert_eq!((kept.changed, kept.ahead), (0, 1));
+
+        merge(&root, &made.branch).unwrap();
+        assert!(root.join("new.txt").exists());
+        assert!(remove(&root, &made.branch, false).unwrap().is_none());
+        assert!(!made.path.parent().unwrap().exists());
+        assert!(list(&root).unwrap().is_empty());
+        assert!(git(&root, &["rev-parse", "--verify", "--quiet", &made.branch]).is_err());
+    }
+
+    #[test]
+    fn conflicts_leave_the_project_as_it_was() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let made = create(&root, "Claude").unwrap();
+        commit(&made.path, "app/a.txt", "agent");
+        commit(&root, "app/a.txt", "me");
+        let head = git(&root, &["rev-parse", "HEAD"]).unwrap();
+        assert!(merge(&root, &made.branch).unwrap_err().contains("app/a.txt"));
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]).unwrap(), head);
+        assert_eq!(fs::read_to_string(root.join("app/a.txt")).unwrap(), "me");
+        assert!(git(&root, &["status", "--porcelain"]).unwrap().is_empty());
+
+        fs::write(root.join("app/a.txt"), "unsaved").unwrap();
+        assert!(merge(&root, &made.branch).unwrap_err().contains("project folder"));
+        assert_eq!(fs::read_to_string(root.join("app/a.txt")).unwrap(), "unsaved");
+        assert!(remove(&root, &made.branch, true).unwrap().is_none(), "discarding is possible");
+    }
+
+    #[test]
+    fn other_branches_are_never_touched() {
+        let (dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let mine = dir.path().join("mine");
+        git(&root, &["worktree", "add", "-b", "feature", &mine.to_string_lossy()]).unwrap();
+        assert!(list(&root).unwrap().is_empty());
+        assert!(remove(&root, "feature", true).is_err());
+        assert!(merge(&root, "feature").is_err());
+        assert!(mine.exists());
+    }
+
+    #[test]
+    fn waits_for_programs_still_using_the_folder() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let made = create(&root, "Claude").unwrap();
+        let mut busy = Command::new("ping").args(["-n", "3", "127.0.0.1"]).current_dir(made.path.join("app")).stdout(std::process::Stdio::null()).spawn().unwrap();
+        thread::sleep(Duration::from_millis(300));
+        assert!(fs::rename(&made.path, root.with_file_name("moved")).is_err(), "the folder is in use");
+        assert!(remove(&root, &made.branch, false).unwrap().is_none());
+        assert!(busy.try_wait().unwrap().is_some(), "removal waited");
+        assert!(!made.path.exists());
+    }
+}

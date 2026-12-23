@@ -42,10 +42,7 @@ const live = new Map<string, TerminalSession>()
 
 api.onAgentEvent((id, event) => live.get(id)?.report(event))
 api.onNotificationClick((paneId) => {
-  const home = useStore.getState().workspaces.find((w) => w.panes[paneId])
-  if (!home) return
-  actions.activate(home.id)
-  actions.focus(paneId)
+  actions.reveal(paneId)
 })
 
 /** One xterm bound to one process. */
@@ -110,6 +107,11 @@ export class TerminalSession {
   static forPane(paneId: string): TerminalSession | undefined {
     for (const s of live.values()) if (s.paneId === paneId) return s
     return undefined
+  }
+
+  /** False once the agent has quit and left a shell. */
+  get hasAgent(): boolean {
+    return !this.agentQuit && !this.dead
   }
 
   private async start(): Promise<void> {

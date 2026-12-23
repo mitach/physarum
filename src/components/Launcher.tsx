@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { keyLabels } from '../commands'
 import { actions, activeWorkspace, MAX_PANES, paneKinds, useStore } from '../store'
@@ -24,9 +24,22 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
   const [name, setName] = useState('')
   const [tabs, setTabs] = useState(1)
   const [counts, setCounts] = useState<Record<string, number>>({ claude: 2 })
+  const [isolate, setIsolate] = useState(() => activeWorkspace()?.isolate ?? false)
+  const [isRepo, setIsRepo] = useState(false)
+  useEffect(() => {
+    let current = true
+    const timer = setTimeout(async () => {
+      const project = cwd.trim() ? await api.gitProject(cwd.trim()) : null
+      if (current) setIsRepo(!!project)
+    }, 150)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [cwd])
   const total = kinds.reduce((n, k) => n + (counts[k.key] ?? 0), 0)
-  const valid = cwd.trim() !== '' && total > 0
-  const request = { name, cwd: cwd.trim(), tabs, counts }
+  const valid = cwd.trim() !== '' && total > 0 && !state.busy
+  const request = { name, cwd: cwd.trim(), tabs, counts, isolate: isolate && isRepo }
 
   const body = (
     <form
@@ -76,6 +89,13 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
           <Stepper label="Number of tabs" value={tabs} min={1} max={8} onChange={(v) => setTabs(clamp(v, 1, 8))} />
         </div>
       </fieldset>
+      <label className={`check ${isRepo ? '' : 'off'}`}>
+        <input type="checkbox" checked={isolate && isRepo} disabled={!isRepo} onChange={(e) => setIsolate(e.target.checked)} />
+        <span>
+          Give each agent its own git worktree
+          <small>{isRepo ? 'Agents work on separate branches from your last commit, so they can’t overwrite each other.' : 'Needs a project folder that is a git repository with a commit.'}</small>
+        </span>
+      </label>
       <div className="buttons">
         <button
           type="button"

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { Pane } from '../types'
 import { hint } from '../commands'
 import type { Edge } from '../layout'
-import { actions, agentFor, folderName, paneName, useStore, type Status } from '../store'
+import { actions, agentFor, folderName, paneName, shortBranch, useStore, type Status } from '../store'
 import { TerminalSession } from '../terminals'
 import { Editable } from './Editable'
 
@@ -69,7 +69,13 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
       <header draggable={!zoomed} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, pane.id)}>
         <span className={`dot ${status}`} title={STATUS_TEXT[status]} />
         <Editable value={pane.title ?? name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === name ? '' : v)} />
-        <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
+        {pane.worktree ? (
+          <button className="branch" title={`Own copy of the project in ${pane.worktree.path}${hint('worktrees')}`} onClick={() => actions.open('worktrees')}>
+            {shortBranch(pane.worktree.branch)}
+          </button>
+        ) : (
+          <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
+        )}
         {status === 'attention' && <span className="flag">waiting</span>}
         <span className="pane-tools">
           <button className="icon" aria-label="Restart pane" title={`Restart${hint('restart')}`} onClick={() => actions.restartPane(pane.id)}>↻</button>

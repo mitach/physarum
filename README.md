@@ -20,6 +20,8 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | Ctrl+Shift+T | New tab: pick a folder, agents and number of tabs |
 | Ctrl+Shift+1, 2, 3, 4, 6, 8 | New tab with that many Claude sessions |
 | Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
+| Ctrl+Shift+D | Add Claude in its own worktree |
+| Ctrl+Shift+M | Review and merge worktrees |
 | Ctrl+Shift+E / O | Split right / down with a terminal |
 | Ctrl+Shift+Arrows | Move between panes |
 | Ctrl+Shift+Enter | Maximize or restore the pane |
@@ -34,6 +36,17 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 Drag a pane by its header to dock it beside another pane, or onto the middle of one
 to swap them. Drag tabs to reorder. Double-click a tab or pane name to rename it.
 Shortcuts are defined in `src/commands.ts`.
+
+## Worktrees
+
+Turn on "Give each agent its own git worktree" when opening a tab, and every agent works
+in its own copy of the project, in `<project>.worktrees/` beside it, on a branch named
+`physarum/<agent>-<number>`. Copies start from your last commit, without uncommitted
+changes or ignored files such as `node_modules` and `.env`.
+
+Ctrl+Shift+M lists them: merge an agent's commits into your branch, reopen one, or
+discard it. A conflicting merge is undone. Closing a pane removes its worktree only when
+there is nothing in it that your branch doesn't have.
 
 ## Terminals
 

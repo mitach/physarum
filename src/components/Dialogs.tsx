@@ -12,7 +12,7 @@ export function ConfirmClose({ id }: { id: string }) {
   return (
     <Modal title="Close tab" className="small">
       <h1>Close {w.name}?</h1>
-      <p>This stops {n === 1 ? 'its terminal' : `all ${n} of its terminals`}. Claude conversations stay available through claude --resume.</p>
+      <p>This stops {n === 1 ? 'its terminal' : `all ${n} of its terminals`}. Claude conversations stay available through claude --resume.{Object.values(w.panes).some((p) => p.worktree) && ' Worktrees that still have work in them are kept.'}</p>
       <div className="buttons">
         <button onClick={close}>Keep open</button>
         <button className="primary" data-autofocus onClick={() => actions.closeWorkspace(id)}>Close tab</button>
