@@ -65,9 +65,12 @@ test('a card dropped on a running agent is sent to it and followed', async () =>
   await until('the agent to get it', () => box.agents().some((a) => a.log.includes('got:work')))
 
   await card('later.txt').dragTo(claude.locator('.term'))
-  await page.getByText('That agent is still').waitFor()
+  await card('later.txt').getByText('Next for Claude').waitFor()
   await inColumn('To do', 'later.txt')
+  await card('later.txt').getByRole('button', { name: 'Leave queue' }).click()
   await inColumn('Review', 'work')
+  await page.waitForTimeout(1500)
+  await inColumn('To do', 'later.txt')
 
   await panes(page).filter({ hasText: 'codex-1' }).locator('.term').click()
   await card('work').locator('.card-title').click()

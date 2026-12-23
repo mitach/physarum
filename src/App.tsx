@@ -8,6 +8,7 @@ import { Palette } from './components/Palette'
 import { TabBar } from './components/TabBar'
 import { Worktrees } from './components/Worktrees'
 import { ChecksDialog } from './components/ChecksDialog'
+import { PlanDialog } from './components/PlanDialog'
 import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
 import { TemplatesDialog } from './components/TemplatesDialog'
@@ -99,6 +100,7 @@ export function App() {
       {dialog === 'worktrees' && <Worktrees />}
       {dialog === 'review' && <ReviewDialog />}
       {dialog === 'checks' && <ChecksDialog />}
+      {dialog === 'plan' && <PlanDialog />}
       {dialog === 'templates' && <TemplatesDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}

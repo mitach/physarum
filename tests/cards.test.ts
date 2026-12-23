@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { byPriority, currentCard, follow, forgetWorktree, listItems, matches, moveCard, parseLabels, promptFor, uniqueProjects, retire, sameProject, stamp, workedFor } from '../src/cards.ts'
+import { attempt, byPriority, currentCard, follow, forgetWorktree, listItems, matches, moveCard, nextCard, parseLabels, promptFor, uniqueProjects, retire, sameProject, stamp, workedFor } from '../src/cards.ts'
 import type { Card, Pane } from '../src/types.ts'
 
 const pane: Pane = { id: 'p', agentId: 'claude', cwd: 'C:\\x.worktrees\\claude-1', worktree: { path: 'C:\\x.worktrees\\claude-1', branch: 'physarum/claude-1' } }
@@ -72,4 +72,18 @@ test('cards are found, ordered and described by their details', () => {
   assert.equal(promptFor(card('a')), 'a')
   assert.equal(promptFor(card('a', { files: ['C:\\f\\x.png'] })), 'a\n\nAttached files:\n- C:\\f\\x.png')
   assert.deepEqual(uniqueProjects(['C:\\a', 'C:\\b', 'c:\\A\\']), ['C:\\a', 'C:\\b'])
+})
+
+test('queues follow priority and end with their agent', () => {
+  const cards = [card('a', { after: 'p' }), card('b', { after: 'p', priority: 'high' }), card('c', { after: 'q' }), card('d', { after: 'p', stage: 'done', priority: 'high' })]
+  assert.equal(nextCard(cards, 'p')?.id, 'b')
+  assert.equal(nextCard(cards, 'none'), undefined)
+  assert.equal(moveCard(cards, 'a', 'done').at(-1)?.after, undefined)
+  assert.equal(moveCard(cards, 'a', 'todo').at(-1)?.after, 'p')
+  assert.deepEqual(retire(cards, [pane]).map((c) => c.after), [undefined, undefined, 'q', undefined])
+})
+
+test('attempts are numbered in the order they were made', () => {
+  const cards = [card('b', { group: 'g', created: 2 }), card('a', { group: 'g' }), card('c')]
+  assert.deepEqual(cards.map((c) => attempt(cards, c)), ['attempt 2 of 2', 'attempt 1 of 2', undefined])
 })

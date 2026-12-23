@@ -65,6 +65,7 @@ export function follow(cards: Card[], paneId: string, event: AgentEvent['type'])
 export function retire(cards: Card[], closed: Pane[]): Card[] {
   return cards.map((c) => {
     const pane = closed.find((p) => p.id === c.pane?.id)
+    if (c.after && closed.some((p) => p.id === c.after)) return { ...c, after: undefined }
     return pane ? { ...c, pane, stage: c.stage === 'working' ? 'waiting' : c.stage } : c
   })
 }
@@ -82,8 +83,8 @@ export function forgetWorktree(cards: Card[], path: string): Card[] {
 export function moveCard(cards: Card[], id: string, stage: Stage, before?: string): Card[] {
   const card = cards.find((c) => c.id === id)
   if (!card || before === id) return cards
-  const { pane, unsent, ...rest } = card
-  const moved: Card = stage === 'todo' ? { ...rest, stage } : { ...rest, pane, stage, unsent: stage === 'done' ? undefined : unsent }
+  const { pane, unsent, after, ...rest } = card
+  const moved: Card = stage === 'todo' ? { ...rest, stage, after } : { ...rest, pane, stage, unsent: stage === 'done' ? undefined : unsent }
   const others = cards.filter((c) => c !== card)
   const at = others.findIndex((c) => c.id === before)
   return at < 0 ? [...others, moved] : [...others.slice(0, at), moved, ...others.slice(at)]
@@ -91,6 +92,18 @@ export function moveCard(cards: Card[], id: string, stage: Stage, before?: strin
 
 /** What an agent is told. */
 export const promptFor = (card: Card) => (card.files?.length ? `${card.text}\n\nAttached files:\n${card.files.map((f) => `- ${f}`).join('\n')}` : card.text)
+
+/** The task a pane's agent takes next. */
+export const nextCard = (cards: Card[], paneId: string): Card | undefined => byPriority(cards.filter((c) => c.after === paneId && c.stage === 'todo'))[0]
+
+/** Which attempt at its task a card is, such as "attempt 2 of 3". */
+export function attempt(cards: Card[], card: Card): string | undefined {
+  if (!card.group) return undefined
+  const all = cards.filter((c) => c.group === card.group).toSorted((a, b) => a.created - b.created)
+  return all.length > 1 ? `attempt ${all.indexOf(card) + 1} of ${all.length}` : undefined
+}
+
+export const shortCount = (n: number) => (n < 1000 ? `${n}` : n < 1_000_000 ? `${Math.round(n / 1000)}k` : `${(n / 1_000_000).toFixed(1)}M`)
 
 const RANK = { high: 0, normal: 1, low: 2 }
 /** Keeps your own order among equals. */

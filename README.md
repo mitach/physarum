@@ -30,6 +30,7 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | Ctrl+Tab, Ctrl+1-9 | Switch tabs |
 | Ctrl+Shift+Q | Close the tab |
 | Ctrl+Shift+K | Write a new task |
+| Ctrl+Shift+Y | Have an agent plan tasks |
 | Ctrl+Shift+L | Show or hide the task board |
 | Ctrl+Shift+J | Tasks of all projects, full screen |
 | Ctrl+Shift+B | Send one prompt to several panes |
@@ -58,6 +59,12 @@ Ctrl+Shift+L shows the project's task board beside its terminals, and Ctrl+Shift
 task from anywhere. Press Start to open a new agent for a task, or drag its card onto an
 agent that is already running. Cards then move by themselves: Working, Needs you, and
 Review, where you can merge the agent's worktree. Click a card to go to its terminal.
+
+Drop a card on a busy agent, or choose "After ..." when writing it, and that agent takes it
+once it has finished. If its checks fail, the queue waits until they pass. "Compare several
+agents" gives the same task to each of them, so you can keep the best result. "Plan" has an
+agent suggest the tasks for something big. Claude and Codex can also add tasks themselves,
+unless you turn that off in Settings. They only ever land in To do.
 
 A task can have its own agent and model, a priority, labels, and attached files: paste or
 drop them on the task. Search finds text and `#label`. Templates hold text you often start

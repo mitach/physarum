@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { api } from './api'
+import type { Plan } from './plan'
 import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
 import type { Agent, AgentEvent, Card, Conflict, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -37,6 +38,7 @@ interface State extends SavedState {
   broadcast: boolean
   /** Every project's tasks are showing in place of the terminals. */
   fullBoard: boolean
+  plan: Plan | null
   /** The only project the full board shows, if any. */
   boardProject: string | null
   zoomed: string | null
@@ -74,12 +76,14 @@ export const useStore = create<State>()(() => ({
   isolateCards: true,
   checks: {},
   templates: DEFAULT_TEMPLATES,
+  agentTasks: true,
   ready: false,
   shells: [],
   dialog: null,
   broadcast: false,
   fullBoard: false,
   boardProject: null,
+  plan: null,
   zoomed: null,
   started: {},
   status: {},
@@ -307,7 +311,9 @@ export const actions = {
   /** Open a pane that begins with a prompt about a card. */
   openWith(card: Card, pane: Pane, prompt: string): void {
     set((s) => ({ prompts: { ...s.prompts, [pane.id]: prompt } }))
-    actions.patchCard(card.id, { stage: 'working', pane, started: Date.now(), unsent: undefined })
+    const now = Date.now()
+    const tokensFrom = card.pane?.id === pane.id ? card.tokensFrom : now
+    actions.patchCard(card.id, { stage: 'working', pane, started: now, tokensFrom, unsent: undefined, after: undefined })
     actions.openPane(card.cwd, pane)
   },
   /** Bring back a card's closed agent with something new to do. */
@@ -322,7 +328,7 @@ export const actions = {
   },
 
   addCards(cwd: string, texts: string[], details: Partial<Card> = {}): string[] {
-    const cards = texts.map((text): Card => ({ ...details, id: uid(), text, cwd, stage: 'todo', created: Date.now() }))
+    const cards = texts.map((text, i): Card => ({ ...details, id: uid(), text, cwd, stage: 'todo', created: Date.now() + i }))
     setCards((all) => [...all, ...cards])
     return cards.map((c) => c.id)
   },
@@ -367,11 +373,12 @@ export const actions = {
     actions.focus(paneId)
   },
 
-  closePane(paneId: string): void {
+  /** With `release` off, its worktree is left for the caller to deal with. */
+  closePane(paneId: string, release = true): void {
     const w = get().workspaces.find((x) => x.panes[paneId])
     if (!w) return
     const tree = remove(w.tree, paneId)
-    if (!tree) return actions.closeWorkspace(w.id)
+    if (!tree) return actions.closeWorkspace(w.id, release)
     const order = ids(w.tree)
     const next = order[order.indexOf(paneId) + 1] ?? order[order.indexOf(paneId) - 1]
     setCards((cards) => retire(cards, [w.panes[paneId]]))
@@ -386,7 +393,7 @@ export const actions = {
       generation: omit(s.generation, [paneId]),
       zoomed: s.zoomed === paneId ? null : s.zoomed
     }))
-    void releaseWorktrees(w.cwd, [w.panes[paneId]])
+    if (release) void releaseWorktrees(w.cwd, [w.panes[paneId]])
   },
 
   requestCloseWorkspace(id: string): void {
@@ -397,7 +404,7 @@ export const actions = {
     else actions.closeWorkspace(id)
   },
 
-  closeWorkspace(id: string): void {
+  closeWorkspace(id: string, release = true): void {
     const closing = get().workspaces.find((w) => w.id === id)
     if (closing) setCards((cards) => retire(cards, Object.values(closing.panes)))
     set((s) => {
@@ -417,7 +424,7 @@ export const actions = {
         generation: omit(s.generation, gone)
       }
     })
-    if (closing) void releaseWorktrees(closing.cwd, Object.values(closing.panes))
+    if (closing && release) void releaseWorktrees(closing.cwd, Object.values(closing.panes))
   },
 
   activate(id: string): void {
@@ -536,13 +543,22 @@ export const actions = {
 
   open(dialog: Dialog): void {
     // A task needs a project to belong to.
-    if (dialog === 'task' && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
+    if ((dialog === 'task' || dialog === 'plan') && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
     set((s) => ({ dialog: s.dialog === dialog ? null : dialog, editing: null }))
   },
   toggleBroadcast: () => set((s) => ({ broadcast: !s.broadcast })),
   zoomFont: (step: number) =>
     set((s) => ({ fontSize: step ? Math.min(FONT.max, Math.max(FONT.min, s.fontSize + step)) : FONT.initial })),
-  saveSettings: (settings: Pick<State, 'agents' | 'shell'>) => set(settings),
+  /** An agent used its tool to put a task on its project's board. */
+  taskFromAgent(paneId: string, text: string): void {
+    const s = get()
+    const w = s.workspaces.find((x) => x.panes[paneId])
+    if (!w || !s.agentTasks) return
+    const addedBy = paneName(s, w.panes[paneId])
+    actions.addCards(w.cwd, [text], { addedBy })
+    notify(`${addedBy} added a task: ${text.split('\n', 1)[0].slice(0, 80)}`)
+  },
+  saveSettings: (settings: Pick<State, 'agents' | 'shell' | 'agentTasks'>) => set(settings),
   savePreset: (preset: Omit<Preset, 'id'>) =>
     set((s) => ({ presets: [...s.presets.filter((p) => p.name !== preset.name), { ...preset, id: uid() }] })),
   deletePreset: (id: string) => set((s) => ({ presets: s.presets.filter((p) => p.id !== id) }))
@@ -562,7 +578,8 @@ const snapshot = (s: State): SavedState => ({
   cardAgent: s.cardAgent,
   isolateCards: s.isolateCards,
   checks: s.checks,
-  templates: s.templates
+  templates: s.templates,
+  agentTasks: s.agentTasks
 })
 
 /** Load saved state, then write changes back shortly after they happen. */

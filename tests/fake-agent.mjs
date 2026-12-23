@@ -19,7 +19,7 @@ if (reviewing) {
   process.stdin.on('data', (d) => (prompt += d)).on('end', () => {
     appendFileSync(log, `review:${process.argv.slice(2).join(' ')}\n${prompt}`)
     console.error('thinking')
-    console.log('made.txt:1 says too little.')
+    console.log(prompt.includes('JSON array') ? 'Here [you] go:\n```json\n[{"title":"First","details":"Do [a]"},{"title":"Second"},{"title":"Third"}]\n```\nDone.' : 'made.txt:1 says too little.')
     process.exit()
   })
 } else createInterface({ input: process.stdin }).on('line', (line) => {
@@ -44,6 +44,14 @@ function handle(line) {
       for (const f of files) writeFileSync(f, ['HEAD', 'MERGE_HEAD'].map((side) => execFileSync('git', ['show', `${side}:${f}`], { encoding: 'utf8' })).join('\n'))
       execFileSync('git', ['commit', '-qam', 'Resolve conflicts'])
     }
+  }
+  if (verb === 'addtask') {
+    const url = process.argv.find((a) => a.startsWith('mcp_servers.physarum.url=')).split('url=')[1]
+    fetch(url, {
+      method: 'POST',
+      headers: { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN, 'X-Physarum-Pane': process.env.PHYSARUM_PANE },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_task', arguments: { title: line.slice(8), details: 'Found on the way' } } })
+    }).then(async (r) => console.log(await r.text()))
   }
   if (line === 'quit') process.exit()
   if (line !== 'work') return

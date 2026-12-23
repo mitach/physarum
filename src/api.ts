@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Worktree } from './types'
+import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
@@ -29,6 +29,10 @@ export const api = {
   onAgentEvent: (cb: (id: string, event: AgentEvent) => void) =>
     void listen<[string, AgentEvent]>('agent:event', ({ payload }) => cb(...payload)),
 
+  onAgentTask: (cb: (id: string, task: string) => void) => void listen<[string, string]>('agent:task', ({ payload }) => cb(...payload)),
+  /** What a Claude conversation used from a moment on. */
+  tokensUsed: (session: string, from: number) => invoke<Tokens>('tokens_used', { session, from: new Date(from).toISOString() }),
+
   /** Null when the folder isn't a git repository with a commit. */
   gitProject: (dir: string) => invoke<{ branch: string | null } | null>('git_project', { dir }),
   createWorktree: (dir: string, label: string) =>
@@ -43,6 +47,7 @@ export const api = {
   /** What a worktree adds to the project, or without a branch, the project's uncommitted changes. */
   listChanges: (dir: string, branch?: string) => invoke<{ patch: string; truncated: boolean }>('list_changes', { dir, branch }),
   runCheck: (id: string, cwd: string, command: string) => invoke<{ ok: boolean; output: string }>('run_check', { id, cwd, command }),
+  /** Have an agent answer a prompt. It can read the project but not change it. */
   runReview: (id: string, cwd: string, command: string, prompt: string) =>
     invoke<{ ok: boolean; output: string }>('run_review', { id, cwd, command, prompt }),
   stopJob: (id: string) => void invoke('stop_job', { id }),

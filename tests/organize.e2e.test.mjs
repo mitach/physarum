@@ -65,7 +65,7 @@ test('a task starts with its own agent, model and files', async () => {
   await card('Look').getByRole('button', { name: 'Start' }).click()
   await until('the agent', () => box.agents().some((a) => a.log.includes('task:"Look at this')))
   const { log } = box.agents().find((a) => a.log.includes('task:'))
-  assert.match(log, /args:--model gpt-x -- Look/)
+  assert.match(log, /args:--model gpt-x .*-- Look/)
   const paths = JSON.parse(log.match(/task:(.*)/)[1]).split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2))
   assert.deepEqual(paths.map((p) => readFileSync(p, 'utf8')), ['picture', 'pasted'])
 })

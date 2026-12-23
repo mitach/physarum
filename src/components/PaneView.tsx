@@ -36,6 +36,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   const name = useStore((s) => paneName(s, pane))
   const status = useStore((s) => s.status[pane.id] ?? 'quiet')
   const fontSize = useStore((s) => s.fontSize)
+  const queued = useStore((s) => s.cards.filter((c) => c.after === pane.id).length)
   const [zone, setZone] = useState<Edge | 'center' | null>(null)
 
   useEffect(() => {
@@ -82,6 +83,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
         ) : (
           <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
         )}
+        {queued > 0 && <span className="queued" title="Tasks this agent takes when it has finished">{queued} next</span>}
         {status === 'attention' && <span className="flag">waiting</span>}
         <span className="pane-tools">
           <button className="icon" aria-label="Restart pane" title={`Restart${hint('restart')}`} onClick={() => actions.restartPane(pane.id)}>↻</button>

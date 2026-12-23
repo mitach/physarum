@@ -1,6 +1,6 @@
 import { useEffect, useState, type DragEvent } from 'react'
 import { giveCard, reopenCard, startCard } from '../board'
-import { byPriority, cardTitle, labelColor, matches, projectKey, sameProject, STAGES, uniqueProjects } from '../cards'
+import { attempt, byPriority, cardTitle, currentCard, labelColor, matches, projectKey, sameProject, STAGES, uniqueProjects } from '../cards'
 import { hint } from '../commands'
 import { actions, agentFor, folderName, paneOf, shortBranch, useStore } from '../store'
 import type { Card, Stage, Worktree } from '../types'
@@ -31,6 +31,7 @@ export function Board({ cwd }: { cwd: string }) {
     <aside className="board" aria-label="Tasks" onMouseEnter={() => void refresh()}>
       <header>
         <h2 className="grow">Tasks</h2>
+        <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
         <button title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
         <button className="icon" aria-label="All projects" title={`All projects, full screen${hint('full-board')}`} onClick={() => actions.showFullBoard(true)}>⛶</button>
         <button className="icon" aria-label="Hide tasks" title={`Hide${hint('board')}`} onClick={actions.toggleBoard}>×</button>
@@ -79,6 +80,7 @@ export function FullBoard() {
         <span className="grow" />
         <StartWith />
         <label className="check" title="Each started task gets its own copy of its project"><Isolate /> Own worktree</label>
+        <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
         <button className="primary" title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
         <button className="icon" aria-label="Back to terminals" title="Back to terminals (Esc)" onClick={() => actions.showFullBoard(false)}>×</button>
       </header>
@@ -203,11 +205,21 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
   const review = card.stage === 'review'
   const stopped = card.pane && !pane && card.stage !== 'todo' && card.stage !== 'done'
   const model = card.pane ? card.pane.model : card.model
+  const tries = useStore((s) => attempt(s.cards, card))
+  const queue = useStore((s) => {
+    const ahead = card.after && paneOf(s, card.after)
+    if (!ahead) return null
+    const held = currentCard(s.cards, ahead.id)
+    const name = [agentFor(s, ahead).name, ahead.worktree && shortBranch(ahead.worktree.branch)].filter(Boolean).join(', ')
+    return `Next for ${name}${held?.stage === 'review' && held.check?.state === 'failed' ? ', once its checks pass' : ''}`
+  })
   const facts = [
     showProject && folderName(card.cwd),
     agent ? `${agent.name}${model ? ` ${model}` : ''}` : model,
     card.pane?.worktree && shortBranch(card.pane.worktree.branch),
     stopped && 'closed',
+    tries,
+    card.addedBy && `added by ${card.addedBy}`,
     card.files?.length && `${card.files.length} ${card.files.length === 1 ? 'file' : 'files'}`
   ].filter(Boolean)
   return (
@@ -233,6 +245,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
         </div>
       )}
       {facts.length > 0 && <small>{facts.join(', ')}</small>}
+      {queue && <small className="queued">{queue}</small>}
       {card.unsent && <small>Send the task once the agent is ready.</small>}
       {card.stage !== 'todo' && <small><Worked card={card} /></small>}
       {review && worktree && <small>{summary(worktree)}</small>}
@@ -240,6 +253,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
       {review && <Problem card={card} target={target} />}
       <div className="card-actions">
         {(card.stage === 'todo' || (card.stage === 'waiting' && !card.pane)) && <button disabled={busy} onClick={() => void startCard(card.id)}>Start</button>}
+        {queue && <button onClick={() => actions.patchCard(card.id, { after: undefined })}>Leave queue</button>}
         {card.unsent && pane && <button className="primary" onClick={() => giveCard(card.id, pane.id)}>Send task</button>}
         {stopped && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
         {review && <button onClick={() => actions.reviewCard(card.id)}>Review</button>}

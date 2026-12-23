@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { cardTitle } from '../cards'
+import { attempt, cardTitle, STAGES } from '../cards'
 import { parseDiff, type FileDiff } from '../diff'
-import { cancelChecks, cancelReview, checksFor, runChecks, runReview, sendBack, takesModel } from '../review'
-import { shortBranch, useStore } from '../store'
+import { cancelChecks, cancelReview, checksFor, keepAttempt, runChecks, runReview, sendBack, takesModel } from '../review'
+import { actions, agentFor, shortBranch, useStore } from '../store'
 import type { Card } from '../types'
 import { CheckState, FinishButtons, Problem, summary } from './CardParts'
+import { Confirm } from './Confirm'
 import { Modal } from './Modal'
 import { useProject } from './useProject'
 
@@ -19,11 +20,13 @@ export function ReviewDialog() {
   useEffect(() => {
     if (over) useStore.setState((s) => (s.dialog === 'review' ? { dialog: null } : s))
   }, [over])
-  return card && !over ? <Review card={card} /> : null
+  return card && !over ? <Review key={card.id} card={card} /> : null
 }
 
 function Review({ card }: { card: Card }) {
   const agents = useStore((s) => s.agents)
+  const all = useStore((s) => s.cards)
+  const attempts = card.group ? all.filter((c) => c.group === card.group && c.pane).toSorted((a, b) => a.created - b.created) : []
   const reviewers = agents.filter((a) => takesModel(a.command))
   const { branch: target, worktrees, refresh } = useProject(card.cwd, card.stage)
   const [reviewer, setReviewer] = useState(reviewers[0]?.id)
@@ -65,6 +68,17 @@ function Review({ card }: { card: Card }) {
             ? `${shortBranch(own.branch)}${worktree ? `, ${summary(worktree).toLowerCase()}` : ''}. Everything it would add to ${target ?? 'your branch'}.`
             : 'This task has no worktree, so these are all uncommitted changes in the project folder.'}
         </p>
+        {attempts.length > 1 && (
+          <div className="attempts" role="group" aria-label="Attempts">
+            {attempts.map((c) => (
+              <button key={c.id} aria-pressed={c.id === card.id} disabled={c.stage !== 'review'} onClick={() => actions.reviewCard(c.id)}>
+                {agentFor(useStore.getState(), c.pane!).name}{c.pane!.model && ` ${c.pane!.model}`}, {attempt(all, c)}
+                {c.stage !== 'review' && `: ${STAGES.find((s) => s.id === c.stage)!.name.toLowerCase()}`}
+                {c.check && c.check.state !== 'running' && `, checks ${c.check.state}`}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
       <div className="diff" tabIndex={0} aria-label="Changes">
         {error && <p className="error" role="alert">{error}</p>}
@@ -118,6 +132,9 @@ function Review({ card }: { card: Card }) {
       </aside>
       <footer>
         <span className="grow"><Problem card={card} target={target} /></span>
+        {attempts.length > 1 && worktree && worktree.ahead > 0 && !worktree.changed && (
+          <Confirm sure="Merge this and delete the other attempts" onConfirm={() => void keepAttempt(card, worktree.branch, target ?? 'your branch')}>Keep this one...</Confirm>
+        )}
         <FinishButtons card={card} target={target} worktree={worktree} refresh={refresh} />
       </footer>
     </Modal>

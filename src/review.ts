@@ -1,8 +1,9 @@
 import { api } from './api'
-import { ask } from './board'
-import { projectKey, promptFor } from './cards'
+import { advance, ask } from './board'
+import { currentCard, projectKey, promptFor } from './cards'
 import { actions, agentFor, notify, paneOf, shortBranch, useStore } from './store'
 import type { Card } from './types'
+
 
 const get = useStore.getState
 const cardById = (id: string) => get().cards.find((c) => c.id === id)
@@ -34,6 +35,7 @@ export async function runChecks(cardId: string): Promise<void> {
   if (cardById(cardId)?.check?.run !== run) return
   actions.patchCard(cardId, { check: { run, state: ok ? 'passed' : 'failed', output: plain(output) } })
   actions.noteOnCard(cardId, ok ? 'Checks passed' : 'Checks failed')
+  if (ok && card.pane) advance(card.pane.id)
 }
 
 function stopChecks(card: Card): void {
@@ -109,6 +111,34 @@ export async function mergeCard(card: Card, branch: string, target: string): Pro
   }
 }
 
+/** Merge one attempt at a task, and discard the others with their worktrees. */
+export async function keepAttempt(card: Card, branch: string, target: string): Promise<void> {
+  await mergeCard(card, branch, target)
+  if (cardById(card.id)?.stage !== 'done') return
+  for (const other of get().cards.filter((c) => c.group === card.group && c.id !== card.id && c.stage !== 'done')) {
+    if (other.pane && paneOf(get(), other.pane.id)) actions.closePane(other.pane.id, false)
+    const worktree = other.pane?.worktree
+    if (worktree) {
+      try {
+        await api.removeWorktree(other.cwd, worktree.branch, true)
+        actions.forgetWorktree(worktree.path)
+      } catch (e) {
+        notify(`Could not discard ${shortBranch(worktree.branch)}. ${e}`)
+      }
+    }
+    actions.noteOnCard(other.id, 'Another attempt was kept')
+    actions.moveCard(other.id, 'done')
+  }
+}
+
+async function countTokens(cardId: string): Promise<void> {
+  const card = cardById(cardId)
+  const session = card?.pane && (paneOf(get(), card.pane.id) ?? card.pane).sessionId
+  if (!card || !session || !card.tokensFrom) return
+  const tokens = await api.tokensUsed(session, card.tokensFrom).catch(() => null)
+  if (tokens?.output) actions.patchCard(cardId, { tokens })
+}
+
 async function checkFinished(cardId: string): Promise<void> {
   const card = cardById(cardId)
   if (card?.stage !== 'review' || !card.pane || !agentFor(get(), card.pane).command || !checksFor(card.cwd)) return
@@ -120,9 +150,21 @@ async function checkFinished(cardId: string): Promise<void> {
   if (cardById(cardId)?.stage === 'review') await runChecks(cardId)
 }
 
+function continueQueue(cardId: string): void {
+  const card = cardById(cardId)
+  if (card?.pane && currentCard(get().cards, card.pane.id)?.id === cardId) advance(card.pane.id)
+}
+
 /** Start checks when an agent finishes, and stop them when it goes back to work. */
 export function watchCards(): void {
   useStore.subscribe((now, before) => {
+    // An agent that was busy with something of its own, not a task, is free again.
+    if (now.status !== before.status) {
+      for (const pane of new Set(now.cards.flatMap((c) => c.after ?? []))) {
+        const current = currentCard(now.cards, pane)
+        if (before.status[pane] === 'working' && now.status[pane] !== 'working' && (!current || current.stage === 'done')) setTimeout(() => advance(pane), CHECK_DELAY_MS)
+      }
+    }
     if (now.cards === before.cards) return
     for (const was of before.cards) {
       const card = now.cards.find((c) => c.id === was.id)
@@ -130,7 +172,9 @@ export function watchCards(): void {
         stopChecks(was)
         if (was.aiReview?.state === 'running') api.stopJob(was.aiReview.run)
       } else if (card.stage !== was.stage) {
-        if (card.stage === 'review') setTimeout(() => void checkFinished(card.id), CHECK_DELAY_MS)
+        if (was.stage === 'working') setTimeout(() => void countTokens(card.id), CHECK_DELAY_MS)
+        if (card.stage === 'review') setTimeout(() => void checkFinished(card.id).then(() => continueQueue(card.id)), CHECK_DELAY_MS)
+        else if (card.stage === 'done') continueQueue(card.id)
         else if (card.stage === 'working' && card.check) cancelChecks(card.id)
         if (now.problems[card.id]) actions.setProblem(card.id, undefined)
       }

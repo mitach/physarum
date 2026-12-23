@@ -24,6 +24,7 @@ export function ConfirmClose({ id }: { id: string }) {
 export function Settings() {
   const [agents, setAgents] = useState(() => useStore.getState().agents)
   const [shell, setShell] = useState(() => useStore.getState().shell)
+  const [agentTasks, setAgentTasks] = useState(() => useStore.getState().agentTasks)
   const shells = useStore((s) => s.shells)
   const edit = (i: number, change: Partial<(typeof agents)[number]>) =>
     setAgents(agents.map((a, j) => (i === j ? { ...a, ...change } : a)))
@@ -34,7 +35,7 @@ export function Settings() {
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
-          actions.saveSettings({ shell, agents: agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })) })
+          actions.saveSettings({ shell, agentTasks, agents: agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })) })
           close()
         }}
       >
@@ -58,6 +59,10 @@ export function Settings() {
           </div>
         ))}
         <button type="button" onClick={() => setAgents([...agents, { id: crypto.randomUUID(), name: '', command: '', color: '#b59bd1' }])}>Add agent</button>
+        <label className="check inline">
+          <input type="checkbox" checked={agentTasks} onChange={(e) => setAgentTasks(e.target.checked)} />
+          Let Claude and Codex add tasks to the board. You still decide what starts.
+        </label>
         <div className="buttons">
           <button type="button" onClick={() => useStore.setState({ dialog: 'templates' })}>Task templates</button>
           <button type="button" onClick={() => useStore.setState({ dialog: 'shortcuts' })}>Keyboard shortcuts</button>

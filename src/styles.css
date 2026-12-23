@@ -231,6 +231,15 @@ button.danger { border-color: #e5786d; color: #f1968c; }
 .files .button:hover { background: #272c31; }
 .files .button:focus-within { outline: 2px solid var(--signal); }
 .files input { position: absolute; width: 1px !important; height: 1px; opacity: 0; }
+.queued { color: var(--signal); flex: none; }
+.tries { margin-top: 12px; }
+.tries .row > span { flex: none; color: var(--dim); }
+.attempts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.attempts button { padding: 2px 10px; font-size: 12px; }
+.attempts [aria-pressed='true'] { border-color: var(--signal); }
+.planned { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+.planned input { margin-top: 9px; accent-color: var(--signal); }
+.buttons .tip { align-self: center; }
 .template { margin-bottom: 12px; }
 
 .card small:empty { display: none; }

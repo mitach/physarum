@@ -46,6 +46,8 @@ pub struct SpawnRequest {
     model: Option<String>,
     /// Holds files the agent was given.
     files_dir: Option<String>,
+    /// Let the agent put tasks on the board.
+    can_add_tasks: bool,
     /// Opened when there is no command, and after an agent quits.
     shell: String,
     cols: u16,
@@ -95,6 +97,9 @@ impl Ptys {
         let hook_args = hooks.map_or_else(Vec::new, |h| claude::hook_args(command, &h.settings));
         let reports = !hook_args.is_empty();
         extra.extend(hook_args);
+        let tool_args = hooks.filter(|_| req.can_add_tasks).map_or_else(Vec::new, |h| [claude::tool_args(command, &h.tools), claude::codex_tool_args(command, &h.tools_url)].concat());
+        let listens = reports || !tool_args.is_empty();
+        extra.extend(tool_args);
 
         let prepare = |mut builder: CommandBuilder| {
             builder.cwd(&req.cwd);
@@ -110,7 +115,7 @@ impl Ptys {
         let prompted = with_prompt.is_some();
         let launch = with_prompt.unwrap_or_else(|| plan(command, &extra));
         let mut first = prepare(launch.builder(&shell));
-        if let Some(hooks) = hooks.filter(|_| reports) {
+        if let Some(hooks) = hooks.filter(|_| listens) {
             for (name, value) in hooks.env(&req.id) {
                 first.env(name, value);
             }

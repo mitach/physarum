@@ -70,6 +70,15 @@ export interface Card {
   model?: string
   /** Paths of copies of the attached files, all in one folder. */
   files?: string[]
+  /** The pane whose agent takes this task once it has finished its own. */
+  after?: string
+  /** Shared by cards that are attempts at the same task. */
+  group?: string
+  /** The agent that put this on the board. */
+  addedBy?: string
+  /** Used by the agent since `tokensFrom`. Only known for Claude. */
+  tokens?: Tokens
+  tokensFrom?: number
   created: number
   /** When an agent was last given the task. */
   started?: number
@@ -84,6 +93,14 @@ export interface Card {
   history?: CardEvent[]
   check?: { run: string; state: 'running' | 'passed' | 'failed'; output: string }
   aiReview?: { run: string; state: 'running' | 'done' | 'failed'; agent: string; text: string }
+}
+
+export interface Tokens {
+  /** Read for the first time. */
+  input: number
+  output: number
+  /** Read again from the cache, which costs far less. */
+  cached: number
 }
 
 /** Text to start tasks from. */
@@ -142,6 +159,8 @@ export interface SavedState {
   /** The command that checks finished tasks, by project. */
   checks: Record<string, string>
   templates: Template[]
+  /** Whether agents can put tasks on the board. */
+  agentTasks: boolean
 }
 
 export interface SpawnRequest {
@@ -153,6 +172,7 @@ export interface SpawnRequest {
   prompt?: string
   model?: string
   filesDir?: string
+  canAddTasks: boolean
   shell: string
   cols: number
   rows: number

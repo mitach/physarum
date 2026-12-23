@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ask, COMMIT_PROMPT, resolvePrompt } from '../board'
-import { duration, workedFor } from '../cards'
+import { duration, shortCount, workedFor } from '../cards'
 import { fixChecks, mergeCard } from '../review'
 import { actions, paneOf, useStore } from '../store'
 import type { Card, Worktree } from '../types'
@@ -15,7 +15,13 @@ export function Worked({ card }: { card: Card }) {
     return () => clearInterval(timer)
   }, [working])
   const time = workedFor(card, Date.now())
-  return time < 1000 && !working ? null : <>Worked {duration(time)}</>
+  const { tokens } = card
+  if (time < 1000 && !working) return null
+  return (
+    <span title={tokens && `${tokens.input.toLocaleString()} read, ${tokens.output.toLocaleString()} written, ${tokens.cached.toLocaleString()} read again from the cache`}>
+      Worked {duration(time)}{tokens && `, ${shortCount(tokens.input + tokens.output)} tokens`}
+    </span>
+  )
 }
 
 export function CheckState({ card }: { card: Card }) {

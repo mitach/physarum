@@ -1,19 +1,25 @@
 import { useState, type ReactNode } from 'react'
 import { api } from '../api'
-import { startCard } from '../board'
-import { listItems, parseLabels, STAGES } from '../cards'
+import { giveCard, startCard } from '../board'
+import { currentCard, cardTitle, listItems, parseLabels, sameProject, STAGES } from '../cards'
 import { takesModel } from '../review'
-import { actions, activeWorkspace, folderName, knownProjects, notify, useStore } from '../store'
-import type { Card } from '../types'
+import { actions, activeWorkspace, agentFor, folderName, knownProjects, notify, shortBranch, useStore } from '../store'
+import type { Card, Pane } from '../types'
 import { Confirm } from './Confirm'
 import { Modal } from './Modal'
 
 /** Windows limits a command line to 32,767 characters, and the task is passed on one. */
 const MAX_TEXT = 15000
+const MAX_TRIES = 6
 const MODELS = ['opus', 'sonnet', 'haiku', 'fable']
 
 const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const fileName = (path: string) => path.split('\\').pop()!
+
+/** One at a time, since each creates a worktree. */
+async function startAll(ids: string[]): Promise<void> {
+  for (const id of ids) await startCard(id)
+}
 
 /** Write a new task, or change the one being edited. */
 export function TaskDialog() {
@@ -25,6 +31,9 @@ export function TaskDialog() {
   const [split, setSplit] = useState(false)
   const [agentId, setAgentId] = useState(card?.agentId ?? '')
   const [model, setModel] = useState(card?.model ?? '')
+  /** Agents that should each try the task, when there is more than one. */
+  const [tries, setTries] = useState<{ agentId: string; model: string }[]>([])
+  const [after, setAfter] = useState(card?.after ?? '')
   const [priority, setPriority] = useState<Card['priority'] | ''>(card?.priority ?? '')
   const [labels, setLabels] = useState(card?.labels?.join(', ') ?? '')
   const [files, setFiles] = useState(card?.files ?? [])
@@ -38,6 +47,12 @@ export function TaskDialog() {
   const many = !card && split && items.length > 1
   const ready = !!text.trim() && !saving
   const editable = !card || card.stage === 'todo'
+  const open = state.workspaces.filter((w) => sameProject(w.cwd, cwd)).flatMap((w) => Object.values(w.panes)).filter((p) => agentFor(state, p).command)
+  const describe = (p: Pane) => {
+    const task = currentCard(state.cards, p.id)
+    const doing = task && (task.stage === 'working' || task.stage === 'waiting') ? `: ${cardTitle(task).slice(0, 40)}` : ''
+    return `${p.title ?? agentFor(state, p).name}${p.worktree ? `, ${shortBranch(p.worktree.branch)}` : ''}${doing}`
+  }
   const known = [...new Set(state.cards.flatMap((c) => c.labels ?? []))]
   const close = () => useStore.setState({ dialog: null })
 
@@ -53,6 +68,7 @@ export function TaskDialog() {
       setSaving((n) => n - 1)
     }
   }
+  const commandOf = (id: string) => agents.find((a) => a.id === id)?.command ?? ''
   const save = (start: boolean) => {
     if (!ready) return
     const details: Partial<Card> = {
@@ -62,8 +78,18 @@ export function TaskDialog() {
       labels: parseLabels(labels),
       files
     }
-    if (card) actions.patchCard(card.id, { ...details, text: text.trim() })
-    else {
+    const queueAfter = (ids: string[]) => ids.forEach((id) => giveCard(id, after))
+    if (card) {
+      actions.patchCard(card.id, { ...details, text: text.trim(), ...(after ? {} : { after: undefined }) })
+      if (after && after !== card.after) queueAfter([card.id])
+    } else if (tries.length) {
+      const group = crypto.randomUUID()
+      const ids = tries.flatMap((t) => actions.addCards(cwd, [text.trim()], { ...details, agentId: t.agentId, model: (takesModel(commandOf(t.agentId)) && t.model.trim()) || undefined, group }))
+      if (start) void startAll(ids)
+      else notify(`Added ${ids.length} attempts to To do.`)
+    } else if (after) {
+      queueAfter(actions.addCards(cwd, many ? items : [text.trim()], details))
+    } else {
       const ids = actions.addCards(cwd, many ? items : [text.trim()], details)
       if (!start) notify(many ? `Added ${ids.length} tasks to To do.` : 'Added to To do.')
       else if (!many) void startCard(ids[0])
@@ -143,7 +169,7 @@ export function TaskDialog() {
               </select>
             </Field>
           )}
-          {editable && (
+          {editable && !tries.length && (
             <Field name="Agent">
               <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
                 <option value="">Same as the board</option>
@@ -151,10 +177,17 @@ export function TaskDialog() {
               </select>
             </Field>
           )}
-          {editable && takesModel(agent?.command ?? '') && (
+          {editable && !tries.length && takesModel(agent?.command ?? '') && (
             <Field name="Model">
               <input value={model} list="models" spellCheck={false} placeholder="Its default" onChange={(e) => setModel(e.target.value)} />
-              <datalist id="models">{/claude/i.test(agent.command) && MODELS.map((m) => <option key={m} value={m} />)}</datalist>
+            </Field>
+          )}
+          {editable && !tries.length && (open.length > 0 || after) && (
+            <Field name="Start">
+              <select value={after} onChange={(e) => setAfter(e.target.value)}>
+                <option value="">When I start it</option>
+                {open.map((p) => <option key={p.id} value={p.id}>After {describe(p)}</option>)}
+              </select>
             </Field>
           )}
           <Field name="Priority">
@@ -169,6 +202,32 @@ export function TaskDialog() {
             <datalist id="labels">{known.map((l) => <option key={l} value={l} />)}</datalist>
           </Field>
         </div>
+        <datalist id="models">{MODELS.map((m) => <option key={m} value={m} />)}</datalist>
+        {!card && (
+          <div className="tries">
+            {tries.map((t, i) => (
+              <div className="row" key={i}>
+                <span>Attempt {i + 1}</span>
+                <select aria-label={`Agent for attempt ${i + 1}`} value={t.agentId} onChange={(e) => setTries(tries.map((x, j) => (i === j ? { ...x, agentId: e.target.value } : x)))}>
+                  {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+                <input aria-label={`Model for attempt ${i + 1}`} value={t.model} list="models" spellCheck={false} disabled={!takesModel(commandOf(t.agentId))} placeholder="Its default model" onChange={(e) => setTries(tries.map((x, j) => (i === j ? { ...x, model: e.target.value } : x)))} />
+                <button className="icon" aria-label={`Remove attempt ${i + 1}`} onClick={() => setTries(tries.length > 2 ? tries.filter((_, j) => j !== i) : [])}>×</button>
+              </div>
+            ))}
+            <button
+              disabled={many || tries.length >= MAX_TRIES}
+              title="Several agents do the same task in their own worktrees, and you keep the best result"
+              onClick={() => {
+                const other = agents.find((a) => a.id !== agent.id) ?? agent
+                setAfter('')
+                setTries(tries.length ? [...tries, { agentId: agent.id, model: '' }] : [{ agentId: agent.id, model }, { agentId: other.id, model: '' }])
+              }}
+            >
+              {tries.length ? 'Add attempt' : 'Compare several agents...'}
+            </button>
+          </div>
+        )}
         {card?.started && <p className="tip section">Changes here don't reach an agent that already has this task.</p>}
         {card?.history && (
           <section className="history">
@@ -187,7 +246,7 @@ export function TaskDialog() {
           {card && <Confirm sure="Delete this task" onConfirm={() => { actions.deleteCards([card.id]); close() }}>Delete...</Confirm>}
           <button disabled={!text.trim()} title="Keep this text to start other tasks from" onClick={() => actions.saveTemplate(text.trim())}>Save as template</button>
           <span className="grow" />
-          {!card && <button disabled={!ready || many} title="Ctrl+Enter" onClick={() => save(true)}>Add and start</button>}
+          {!card && <button disabled={!ready || many || !!after} title="Ctrl+Enter" onClick={() => save(true)}>{tries.length ? `Add and start all ${tries.length}` : 'Add and start'}</button>}
           <button className="primary" disabled={!ready} title="Enter" onClick={() => save(false)}>{card ? 'Save' : 'Add'}</button>
         </div>
       </div>

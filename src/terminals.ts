@@ -44,6 +44,7 @@ const BEGIN_MS = 8000
 const live = new Map<string, TerminalSession>()
 
 api.onAgentEvent((id, event) => live.get(id)?.report(event))
+api.onAgentTask((id, task) => actions.taskFromAgent(id.split(':')[0], task))
 api.onNotificationClick((paneId) => {
   actions.reveal(paneId)
 })
@@ -135,6 +136,7 @@ export class TerminalSession {
           prompt,
           model: pane.model,
           filesDir: pane.filesDir,
+          canAddTasks: state.agentTasks,
           shell: pane.shell ?? state.shell,
           cols,
           rows

@@ -15,7 +15,7 @@ fn is_uuid(id: &str) -> bool {
         && id.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
-fn config_dir() -> Option<PathBuf> {
+pub fn config_dir() -> Option<PathBuf> {
     match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(dir) if !dir.is_empty() => Some(dir.into()),
         _ => Some(std::env::home_dir()?.join(".claude")),
@@ -60,6 +60,24 @@ pub fn file_args(command: &str, dir: &str) -> Vec<String> {
     vec![format!("--allowedTools=Read(//{}/{rest}/**)", drive.to_ascii_lowercase())]
 }
 
+/// Offer Claude the task tool, which needs no permission: it only adds to a list.
+pub fn tool_args(command: &str, tools: &Path) -> Vec<String> {
+    if !is_claude(command) {
+        return vec![];
+    }
+    vec![format!("--mcp-config={}", tools.display()), "--allowedTools=mcp__physarum__add_task".into()]
+}
+
+/// The same for Codex, which takes it as configuration.
+pub fn codex_tool_args(command: &str, url: &str) -> Vec<String> {
+    let program = first_word(command).trim_matches(['"', '\'']).rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(program.as_str(), "codex" | "codex.exe" | "codex.cmd") {
+        return vec![];
+    }
+    let headers = "{X-Physarum-Token='PHYSARUM_TOKEN',X-Physarum-Pane='PHYSARUM_PANE'}";
+    ["-c".into(), format!("mcp_servers.physarum.url={url}"), "-c".into(), format!("mcp_servers.physarum.env_http_headers={headers}")].into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +99,19 @@ mod tests {
         assert_eq!(file_args("claude", r"C:\data dir\files"), ["--allowedTools=Read(//c/data dir/files/**)"]);
         assert_eq!(file_args("claude", r"D:/data\files"), ["--allowedTools=Read(//d/data/files/**)"]);
         assert!(file_args("codex", r"C:\files").is_empty());
+    }
+
+    #[test]
+    fn only_agents_that_support_it_get_the_task_tool() {
+        let file = Path::new(r"C:\a b\t.json");
+        assert_eq!(tool_args("claude --model x", file)[0], r"--mcp-config=C:\a b\t.json");
+        assert!(tool_args("codex", file).is_empty());
+        for command in ["codex", r#""C:\npm\codex.cmd" -m x"#] {
+            assert_eq!(codex_tool_args(command, "http://x/mcp")[1], "mcp_servers.physarum.url=http://x/mcp");
+        }
+        for command in ["claude", "aider", ""] {
+            assert!(codex_tool_args(command, "u").is_empty());
+        }
     }
 
     #[test]

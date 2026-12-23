@@ -5,9 +5,11 @@ mod claude;
 mod command;
 mod hooks;
 mod jobs;
+mod mcp;
 mod ptys;
 mod shells;
 mod store;
+mod usage;
 mod worktree;
 
 use std::path::{Path, PathBuf};
@@ -150,9 +152,15 @@ async fn run_check(app: AppHandle, id: String, cwd: String, command: String) -> 
 
 #[tauri::command]
 async fn run_review(app: AppHandle, id: String, cwd: String, command: String, prompt: String) -> Result<Finished, String> {
-    let argv = command::plan_review(&command).ok_or("Only Claude and Codex can review.")?;
+    let argv = command::plan_review(&command).ok_or("Only Claude and Codex can do this.")?;
     let run = move || app.state::<Jobs>().answer(&id, &cwd, &argv, &prompt, Duration::from_secs(15 * 60));
     tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+}
+
+/// `from` is an ISO time in UTC with milliseconds.
+#[tauri::command(async)]
+fn tokens_used(session: String, from: String) -> usage::Tokens {
+    claude::config_dir().map_or_else(Default::default, |config| usage::since(&config, &session, &from))
 }
 
 #[tauri::command]
@@ -227,6 +235,7 @@ fn main() {
             run_check,
             run_review,
             stop_job,
+            tokens_used,
             notify,
             quit
         ])
@@ -240,9 +249,12 @@ fn main() {
             app.manage(Attachments { root: dir.join("attachments") });
 
             let handle = app.handle().clone();
-            let hooks = hooks::start(&dir, move |pane, event| {
-                let _ = handle.emit("agent:event", (pane, event));
-            });
+            let task_handle = handle.clone();
+            let hooks = hooks::start(
+                &dir,
+                move |pane, event| drop(handle.emit("agent:event", (pane, event))),
+                move |pane, task| drop(task_handle.emit("agent:task", (pane, task))),
+            );
             if let Err(e) = &hooks {
                 eprintln!("Could not start the agent status listener: {e}");
             }
