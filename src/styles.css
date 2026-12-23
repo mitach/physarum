@@ -114,7 +114,7 @@ kbd {
 .window-controls .close:hover { background: #c42b1c !important; color: #fff; }
 .window-controls svg { width: 10px; height: 10px; fill: none; stroke: currentColor; }
 
-.middle { display: flex; flex: 1; min-height: 0; }
+.middle { position: relative; display: flex; flex: 1; min-height: 0; }
 .stage { position: relative; flex: 1; min-height: 0; margin: 0 3px 3px; }
 .workspace { position: absolute; inset: 0; }
 .workspace.hidden { visibility: hidden; }
@@ -207,6 +207,31 @@ button.danger { border-color: #e5786d; color: #f1968c; }
 .card-title:hover { text-decoration: underline; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .card-actions button { margin-top: 6px; padding: 2px 9px; font-size: 12px; }
+
+.search { flex: none; margin: 0 12px 6px; width: auto !important; padding: 4px 8px !important; }
+.labels { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; font-size: 11px; }
+.labels button { padding: 0 7px; font-size: 11px; border-color: transparent; border-radius: 9px; color: var(--label); background: color-mix(in srgb, var(--label) 17%, transparent); }
+.priority.high { color: var(--signal); font-weight: 600; }
+.priority.low { color: var(--dim); }
+.board.full { position: absolute; inset: 0 6px 6px; margin: 0; z-index: 5; box-shadow: 0 0 0 6px var(--base); }
+.board.full > header { gap: 12px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
+.board.full > header .search { margin: 0; width: 230px !important; }
+.board.full > header select { width: auto; padding: 4px 8px; }
+.board.full > header label { display: flex; align-items: center; gap: 7px; min-height: 0; color: var(--dim); white-space: nowrap; }
+.board.full > header .check input { margin: 0; }
+.board.full .stages { display: grid; grid-template-columns: repeat(5, minmax(190px, 1fr)); gap: 4px; padding: 6px; overflow: auto; }
+.board.full .card-stage { overflow-y: auto; min-height: 0; }
+.task-head { display: flex; align-items: baseline; gap: 10px; }
+.task-head select { width: auto; padding: 3px 7px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 14px; margin-top: 14px; }
+.fields span { display: block; margin-bottom: 3px; color: var(--dim); }
+.files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
+.files > span { display: flex; align-items: center; padding-left: 8px; background: var(--raised); border-radius: 5px; }
+.files .button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); }
+.files .button:hover { background: #272c31; }
+.files .button:focus-within { outline: 2px solid var(--signal); }
+.files input { position: absolute; width: 1px !important; height: 1px; opacity: 0; }
+.template { margin-bottom: 12px; }
 
 .card small:empty { display: none; }
 .check-passed { color: #8fbf7f; }

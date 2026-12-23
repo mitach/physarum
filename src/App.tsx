@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Board } from './components/Board'
+import { Board, FullBoard } from './components/Board'
 import { Broadcast } from './components/Broadcast'
 import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
 import { Launcher } from './components/Launcher'
@@ -10,6 +10,7 @@ import { Worktrees } from './components/Worktrees'
 import { ChecksDialog } from './components/ChecksDialog'
 import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
+import { TemplatesDialog } from './components/TemplatesDialog'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
 import { activeWorkspace, useStore } from './store'
@@ -18,16 +19,19 @@ import { TerminalSession } from './terminals'
 export function App() {
   const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy } = useStore()
   const board = useStore((s) => s.board)
+  const fullBoard = useStore((s) => s.fullBoard)
   const active = activeWorkspace(useStore())
   const focused = active?.focused
-  const modal = dialog !== null || confirmClose !== null
+  const modal = dialog !== null || confirmClose !== null || fullBoard
 
   useEffect(() => {
     // Capture phase, so shortcuts win over the focused terminal.
     const onKey = (e: KeyboardEvent) => {
       const command = commandFor(e)
       if (!command) return
-      const { dialog, confirmClose } = useStore.getState()
+      const { dialog, confirmClose, fullBoard } = useStore.getState()
+      // Pane shortcuts would change terminals you can't see.
+      if (fullBoard && command.group === 'Panes') return
       if (confirmClose || (dialog && command.id !== dialog)) return
       e.preventDefault()
       e.stopPropagation()
@@ -67,7 +71,7 @@ export function App() {
       requestAnimationFrame(() => {
         const s = useStore.getState()
         const at = document.activeElement
-        if (s.dialog || s.confirmClose || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
+        if (s.dialog || s.confirmClose || s.fullBoard || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
         const pane = activeWorkspace(s)?.focused
         if (pane) TerminalSession.forPane(pane)?.term.focus()
       })
@@ -85,7 +89,8 @@ export function App() {
           {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId} />)}
           {!workspaces.length && dialog !== 'launcher' && <Launcher inline />}
         </main>
-        {board && active && <Board key={active.cwd} cwd={active.cwd} />}
+        {fullBoard && <FullBoard />}
+        {board && active && !fullBoard && <Board key={active.cwd} cwd={active.cwd} />}
       </div>
       {broadcast && workspaces.length > 0 && <Broadcast />}
       {dialog === 'launcher' && <Launcher />}
@@ -94,6 +99,7 @@ export function App() {
       {dialog === 'worktrees' && <Worktrees />}
       {dialog === 'review' && <ReviewDialog />}
       {dialog === 'checks' && <ChecksDialog />}
+      {dialog === 'templates' && <TemplatesDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}

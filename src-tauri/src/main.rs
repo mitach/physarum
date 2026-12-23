@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod attachments;
 mod claude;
 mod command;
 mod hooks;
@@ -14,9 +15,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+use attachments::Attachments;
 use hooks::AgentHooks;
 use jobs::{Finished, Jobs};
 use ptys::{Ptys, SpawnRequest, Spawned};
@@ -34,6 +36,19 @@ fn load_state(store: State<Store>) -> Option<Value> {
 #[tauri::command]
 fn save_state(store: State<Store>, state: Value) -> Result<(), String> {
     store.save(&state).map_err(|e| e.to_string())
+}
+
+/// The file is the request's body, which avoids encoding it as JSON.
+#[tauri::command]
+fn save_attachment(attachments: State<Attachments>, request: Request) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent".into()) };
+    let header = |name| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    attachments.save(header("x-folder"), header("x-name"), bytes)
+}
+
+#[tauri::command(async)]
+fn keep_attachments(attachments: State<Attachments>, folders: Vec<String>) {
+    attachments.keep_only(&folders);
 }
 
 #[tauri::command]
@@ -192,6 +207,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
+            save_attachment,
+            keep_attachments,
             list_shells,
             pick_folder,
             pty_spawn,
@@ -220,6 +237,7 @@ fn main() {
             };
             std::fs::create_dir_all(&dir)?;
             app.manage(Store::new(&dir));
+            app.manage(Attachments { root: dir.join("attachments") });
 
             let handle = app.handle().clone();
             let hooks = hooks::start(&dir, move |pane, event| {

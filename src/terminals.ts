@@ -38,6 +38,8 @@ const MIN_WORK_MS = 3000
 /** Output right after a keypress or resize is an echo or repaint. */
 const ECHO_MS = 500
 const SETTLE_MS = 1500
+/** An agent that reports begins its first task well within this, unless it has a question. */
+const BEGIN_MS = 8000
 
 const live = new Map<string, TerminalSession>()
 
@@ -131,6 +133,8 @@ export class TerminalSession {
           command: agentFor(state, pane).command,
           sessionId: pane.sessionId,
           prompt,
+          model: pane.model,
+          filesDir: pane.filesDir,
           shell: pane.shell ?? state.shell,
           cols,
           rows
@@ -140,6 +144,12 @@ export class TerminalSession {
       this.reports = reports && !this.agentQuit
       sent = prompted
       if (sent) this.expectWork()
+      // Questions at startup, such as whether to trust the folder, aren't reported.
+      if (sent && this.reports) {
+        setTimeout(() => {
+          if (!this.disposed && !useStore.getState().activity[this.paneId]) actions.followCard(this.paneId, 'needs-input')
+        }, BEGIN_MS)
+      }
     } catch (e) {
       if (this.disposed) return
       this.term.writeln(`\x1b[31m${e}\x1b[0m`)

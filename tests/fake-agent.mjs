@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline'
 // they can't tell the tests whether an agent is still running.
 const id = `physarum-fake-${randomUUID()}`
 const log = join(process.env.FAKE_AGENT_LOGS, `${id}.log`)
-createServer().listen(`\\\\.\\pipe\\${id}`, () => appendFileSync(log, `started\ncwd:${process.cwd()}\n`)).unref()
+createServer().listen(`\\\\.\\pipe\\${id}`, () => appendFileSync(log, `started\ncwd:${process.cwd()}\nargs:${process.argv.slice(2).join(' ')}\n`)).unref()
 console.log(`fake agent ${process.pid}`)
 // Reviews answer a prompt from their input and stop.
 const reviewing = process.argv[2] === 'exec'

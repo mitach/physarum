@@ -41,7 +41,8 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   useEffect(() => {
     const s = new TerminalSession(pane.id, generation, host.current!)
     session.current = s
-    if (useStore.getState().workspaces.find((w) => w.id === workspaceId)?.focused === pane.id) s.term.focus()
+    const state = useStore.getState()
+    if (!state.fullBoard && state.workspaces.find((w) => w.id === workspaceId)?.focused === pane.id) s.term.focus()
     return () => s.dispose()
     // The slot is keyed by pane and generation, so this runs once per process.
   }, [])

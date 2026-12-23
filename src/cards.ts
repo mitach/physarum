@@ -12,6 +12,8 @@ export const STAGES: { id: Stage; name: string }[] = [
 export const projectKey = (cwd: string) => cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 export const sameProject = (a: string, b: string) => projectKey(a) === projectKey(b)
 
+export const uniqueProjects = (cwds: string[]) => cwds.filter((cwd, i) => cwds.findIndex((other) => sameProject(cwd, other)) === i)
+
 export const cardTitle = (card: Card) => card.text.split('\n', 1)[0]
 
 const MAX_HISTORY = 100
@@ -85,6 +87,23 @@ export function moveCard(cards: Card[], id: string, stage: Stage, before?: strin
   const others = cards.filter((c) => c !== card)
   const at = others.findIndex((c) => c.id === before)
   return at < 0 ? [...others, moved] : [...others.slice(0, at), moved, ...others.slice(at)]
+}
+
+/** What an agent is told. */
+export const promptFor = (card: Card) => (card.files?.length ? `${card.text}\n\nAttached files:\n${card.files.map((f) => `- ${f}`).join('\n')}` : card.text)
+
+const RANK = { high: 0, normal: 1, low: 2 }
+/** Keeps your own order among equals. */
+export const byPriority = (cards: Card[]) => cards.toSorted((a, b) => RANK[a.priority ?? 'normal'] - RANK[b.priority ?? 'normal'])
+
+export const parseLabels = (text: string) => [...new Set(text.split(',').map((l) => l.trim().replace(/^#/, '').replace(/\s+/g, '-').toLowerCase()).filter(Boolean))]
+/** The same label always gets the same color. */
+export const labelColor = (label: string) => `hsl(${[...label].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 7)} 45% 68%)`
+
+/** Whether a card has every word. `#word` only looks at labels. */
+export function matches(card: Card, query: string, agent = ''): boolean {
+  const text = `${card.text} ${agent} ${card.model ?? ''} ${card.labels?.join(' ') ?? ''} ${card.cwd.split('\\').pop()}`.toLowerCase()
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => (w[0] === '#' ? !!card.labels?.some((l) => l.startsWith(w.slice(1))) : text.includes(w)))
 }
 
 /** Lines of a pasted list, without bullets, numbers or checkboxes. */

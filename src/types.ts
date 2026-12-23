@@ -28,6 +28,10 @@ export interface Pane {
   shell?: string
   /** Claude conversation id, so the pane can resume after a restart. */
   sessionId?: string
+  /** Used instead of the model in the agent's command. */
+  model?: string
+  /** Holds files the agent was given. */
+  filesDir?: string
   /** Set when the pane works in its own copy of the project. */
   worktree?: { path: string; branch: string }
 }
@@ -58,6 +62,14 @@ export interface Card {
   /** The project folder. */
   cwd: string
   stage: Stage
+  /** Normal when unset. */
+  priority?: 'high' | 'low'
+  labels?: string[]
+  /** The agent to start it with. Unset follows the board. */
+  agentId?: string
+  model?: string
+  /** Paths of copies of the attached files, all in one folder. */
+  files?: string[]
   created: number
   /** When an agent was last given the task. */
   started?: number
@@ -72,6 +84,13 @@ export interface Card {
   history?: CardEvent[]
   check?: { run: string; state: 'running' | 'passed' | 'failed'; output: string }
   aiReview?: { run: string; state: 'running' | 'done' | 'failed'; agent: string; text: string }
+}
+
+/** Text to start tasks from. */
+export interface Template {
+  id: string
+  name: string
+  text: string
 }
 
 /** Something that happened to a card: it moved to a column, or `note` says what. */
@@ -122,6 +141,7 @@ export interface SavedState {
   isolateCards: boolean
   /** The command that checks finished tasks, by project. */
   checks: Record<string, string>
+  templates: Template[]
 }
 
 export interface SpawnRequest {
@@ -131,6 +151,8 @@ export interface SpawnRequest {
   sessionId?: string
   /** A task for the agent to begin with. */
   prompt?: string
+  model?: string
+  filesDir?: string
   shell: string
   cols: number
   rows: number

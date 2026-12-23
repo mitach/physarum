@@ -41,6 +41,30 @@ fn split(command: &str) -> Option<Vec<String>> {
     (quote.is_none() && !words.is_empty()).then_some(words)
 }
 
+/// The same command with another model. Left alone when it isn't a plain Claude or
+/// Codex command, or the model doesn't look like one.
+pub fn with_model(command: &str, model: &str) -> String {
+    let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./\\:=,@".contains(c));
+    let valid = !model.is_empty() && !model.starts_with('-') && model.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:@[]".contains(c));
+    let Some(words) = split(command.trim()).filter(|_| valid) else { return command.into() };
+    let program = Path::new(&words[0]).file_stem().map(|p| p.to_string_lossy().to_ascii_lowercase());
+    if !matches!(program.as_deref(), Some("claude" | "codex")) || words.iter().any(|w| w.contains('\'')) {
+        return command.into();
+    }
+    // Codex refuses the flag twice, so replace the user's own.
+    let mut kept: Vec<String> = Vec::new();
+    let mut words = words.into_iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--model" | "-m" => drop(words.next()),
+            w if w.starts_with("--model=") => {}
+            _ => kept.push(word),
+        }
+    }
+    kept.splice(1..1, ["--model".to_string(), model.to_string()]);
+    kept.iter().map(|w| if plain(w) && !w.is_empty() { w.clone() } else { format!("'{w}'") }).collect::<Vec<_>>().join(" ")
+}
+
 fn powershell_quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', "''"))
 }
@@ -206,6 +230,16 @@ mod tests {
         assert_eq!(prompted("codex -m x", &[], task, find), Some(direct(&[r"C:\node\node.exe", &script, "-m", "x", "--", task])));
         std::fs::write(&shim, "@echo off\r\nsomething else %*\r\n").unwrap();
         assert_eq!(prompted("codex", &[], task, find), None, "an unknown batch file can't be trusted with it");
+    }
+
+    #[test]
+    fn a_model_replaces_the_one_in_the_command() {
+        assert_eq!(with_model("claude", "opus[1m]"), "claude --model 'opus[1m]'");
+        assert_eq!(with_model("codex -m old --x 'a b'", "gpt-5"), "codex --model gpt-5 --x 'a b'");
+        assert_eq!(with_model(r#""C:\my apps\claude.exe" --model=old -c"#, "haiku"), r"'C:\my apps\claude.exe' --model haiku -c");
+        for (command, model) in [("claude", ""), ("claude", "--danger"), ("claude", "a b"), ("claude", "a;b"), ("aider", "x"), ("claude | tee", "x"), ("", "x")] {
+            assert_eq!(with_model(command, model), command);
+        }
     }
 
     #[test]

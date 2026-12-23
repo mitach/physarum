@@ -51,6 +51,15 @@ pub fn hook_args(command: &str, settings: &Path) -> Vec<String> {
     vec!["--settings".into(), settings.to_string_lossy().into_owned()]
 }
 
+/// Let Claude read the files attached to its task without asking. Adding their folder
+/// to the session would grant more, and makes Claude ask whether it can be trusted.
+pub fn file_args(command: &str, dir: &str) -> Vec<String> {
+    // Claude writes C:\files as //c/files in its rules.
+    let dir = dir.replace('\\', "/");
+    let Some((drive, rest)) = dir.split_once(":/").filter(|_| is_claude(command)) else { return vec![] };
+    vec![format!("--allowedTools=Read(//{}/{rest}/**)", drive.to_ascii_lowercase())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +74,13 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         std::fs::write(project.join(format!("{ID}.jsonl")), "").unwrap();
         assert_eq!(session_args_in(dir.path(), "claude", Some(ID)), ["--resume", ID]);
+    }
+
+    #[test]
+    fn attached_files_can_only_be_read() {
+        assert_eq!(file_args("claude", r"C:\data dir\files"), ["--allowedTools=Read(//c/data dir/files/**)"]);
+        assert_eq!(file_args("claude", r"D:/data\files"), ["--allowedTools=Read(//d/data/files/**)"]);
+        assert!(file_args("codex", r"C:\files").is_empty());
     }
 
     #[test]

@@ -31,6 +31,7 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | Ctrl+Shift+Q | Close the tab |
 | Ctrl+Shift+K | Write a new task |
 | Ctrl+Shift+L | Show or hide the task board |
+| Ctrl+Shift+J | Tasks of all projects, full screen |
 | Ctrl+Shift+B | Send one prompt to several panes |
 | Ctrl+Shift+N | Go to the next waiting agent |
 | Ctrl+Shift+P | Command palette |
@@ -57,6 +58,10 @@ Ctrl+Shift+L shows the project's task board beside its terminals, and Ctrl+Shift
 task from anywhere. Press Start to open a new agent for a task, or drag its card onto an
 agent that is already running. Cards then move by themselves: Working, Needs you, and
 Review, where you can merge the agent's worktree. Click a card to go to its terminal.
+
+A task can have its own agent and model, a priority, labels, and attached files: paste or
+drop them on the task. Search finds text and `#label`. Templates hold text you often start
+tasks from.
 
 "Review" on a finished task shows everything it changed. From there you can send it back with
 a comment, have a second agent look for problems without being able to change anything, or

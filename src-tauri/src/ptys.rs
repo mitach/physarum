@@ -10,7 +10,7 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::command::{Launch, plan, plan_with_prompt};
+use crate::command::{Launch, plan, plan_with_prompt, with_model};
 use crate::claude;
 use crate::hooks::AgentHooks;
 use crate::shells::{self, Shell};
@@ -42,6 +42,10 @@ pub struct SpawnRequest {
     session_id: Option<String>,
     /// A task for the agent to begin with.
     prompt: Option<String>,
+    /// Used instead of the one in the command.
+    model: Option<String>,
+    /// Holds files the agent was given.
+    files_dir: Option<String>,
     /// Opened when there is no command, and after an agent quits.
     shell: String,
     cols: u16,
@@ -85,8 +89,9 @@ impl Ptys {
         if !Path::new(&req.cwd).is_dir() {
             return Err(format!("Folder not found: {}", req.cwd));
         }
-        let command = req.command.trim();
+        let command = &with_model(req.command.trim(), req.model.as_deref().unwrap_or(""));
         let mut extra = claude::session_args(command, req.session_id.as_deref());
+        extra.extend(req.files_dir.iter().flat_map(|dir| claude::file_args(command, dir)));
         let hook_args = hooks.map_or_else(Vec::new, |h| claude::hook_args(command, &h.settings));
         let reports = !hook_args.is_empty();
         extra.extend(hook_args);

@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { cardTitle } from '../cards'
 import { parseDiff, type FileDiff } from '../diff'
-import { cancelChecks, cancelReview, canReview, checksFor, runChecks, runReview, sendBack } from '../review'
+import { cancelChecks, cancelReview, checksFor, runChecks, runReview, sendBack, takesModel } from '../review'
 import { shortBranch, useStore } from '../store'
 import type { Card } from '../types'
 import { CheckState, FinishButtons, Problem, summary } from './CardParts'
@@ -24,7 +24,7 @@ export function ReviewDialog() {
 
 function Review({ card }: { card: Card }) {
   const agents = useStore((s) => s.agents)
-  const reviewers = agents.filter((a) => canReview(a.command))
+  const reviewers = agents.filter((a) => takesModel(a.command))
   const { branch: target, worktrees, refresh } = useProject(card.cwd, card.stage)
   const [reviewer, setReviewer] = useState(reviewers[0]?.id)
   const [comment, setComment] = useState('')

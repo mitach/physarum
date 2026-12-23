@@ -7,6 +7,13 @@ import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest,
 export const api = {
   loadState: () => invoke<SavedState | null>('load_state'),
   saveState: (state: SavedState) => invoke<void>('save_state', { state }),
+  /** Keep a copy of a file for a task, and return its path. */
+  async saveAttachment(folder: string, file: File): Promise<string> {
+    const name = file.name.replace(/[^\w.-]+/g, '-')
+    return invoke('save_attachment', await file.arrayBuffer(), { headers: { 'x-folder': folder, 'x-name': name } })
+  },
+  /** Delete the attachments in every other folder. */
+  keepAttachments: (folders: string[]) => void invoke('keep_attachments', { folders }),
   listShells: () => invoke<Shell[]>('list_shells'),
   pickFolder: (current?: string) => invoke<string | null>('pick_folder', { current }),
 

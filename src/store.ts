@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { api } from './api'
-import { follow, forgetWorktree, moveCard, remember, retire, sameProject, stamp } from './cards'
-import type { Agent, AgentEvent, Card, Conflict, Pane, Preset, SavedState, Shell, Stage, Tree, Workspace, Worktree } from './types'
+import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
+import type { Agent, AgentEvent, Card, Conflict, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -15,6 +15,12 @@ export const DEFAULT_AGENTS: Agent[] = [
   { id: 'claude', name: 'Claude', command: 'claude', color: '#e08a63' },
   { id: 'codex', name: 'Codex', command: 'codex', color: '#63b3a4' },
   { id: 'shell', name: 'Shell', command: '', color: '#8b9bb4' }
+]
+
+const DEFAULT_TEMPLATES: Template[] = [
+  { id: 'bug', name: 'Fix a bug', text: 'Fix this bug. Find the cause first, then add a test that fails without the fix.\n' },
+  { id: 'tests', name: 'Write tests', text: 'Write tests for the code below. Cover the edge cases, follow the style of the existing tests, and run them.\n' },
+  { id: 'refactor', name: 'Clean up code', text: 'Simplify the code below without changing what it does. Run the tests before and after.\n' }
 ]
 
 export const BUILT_IN_AGENTS = new Set(DEFAULT_AGENTS.map((a) => a.id))
@@ -29,6 +35,10 @@ interface State extends SavedState {
   shells: Shell[]
   dialog: Dialog
   broadcast: boolean
+  /** Every project's tasks are showing in place of the terminals. */
+  fullBoard: boolean
+  /** The only project the full board shows, if any. */
+  boardProject: string | null
   zoomed: string | null
   /** Tabs whose terminals are running. Restored tabs start when first opened. */
   started: Record<string, true>
@@ -63,10 +73,13 @@ export const useStore = create<State>()(() => ({
   cardAgent: 'claude',
   isolateCards: true,
   checks: {},
+  templates: DEFAULT_TEMPLATES,
   ready: false,
   shells: [],
   dialog: null,
   broadcast: false,
+  fullBoard: false,
+  boardProject: null,
   zoomed: null,
   started: {},
   status: {},
@@ -87,6 +100,12 @@ export const activeWorkspace = (s: State = get()) => s.workspaces.find((w) => w.
 export const paneOf = (s: State, paneId: string) => s.workspaces.find((w) => w.panes[paneId])?.panes[paneId]
 export const agentFor = (s: State, pane: Pane): Agent =>
   s.agents.find((a) => a.id === pane.agentId) ?? { id: pane.agentId, name: 'Shell', command: '', color: '#8b9bb4' }
+
+/** Folders of open tabs, tasks and recent tabs, each once. */
+export function knownProjects(): string[] {
+  const s = get()
+  return uniqueProjects([...s.workspaces.map((w) => w.cwd), ...s.cards.map((c) => c.cwd), ...s.recentDirs])
+}
 
 function patch(id: string, fn: (w: Workspace) => Partial<Workspace>): void {
   set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...fn(w) } : w)) }))
@@ -217,7 +236,7 @@ export const actions = {
     } finally {
       set({ busy: null })
     }
-    set((s) => newTabs(s, cwd, name.trim() || folderName(cwd), rows, isolate))
+    set((s) => ({ ...newTabs(s, cwd, name.trim() || folderName(cwd), rows, isolate), fullBoard: false }))
   },
 
   /** New tab in the current folder, or the launcher when there isn't one yet. */
@@ -268,7 +287,7 @@ export const actions = {
     if (!w) return set(newTabs(s, cwd, folderName(cwd), [[pane]]))
     if (w.id !== s.activeId) actions.activate(w.id)
     actions.placePane(w.id, pane)
-    set({ dialog: null })
+    set({ dialog: null, fullBoard: s.fullBoard })
   },
 
   /** Open a new agent that begins with a card's task. */
@@ -277,7 +296,8 @@ export const actions = {
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
       const pane = await preparePane(agentId, card.cwd, isolate)
-      actions.openWith(card, pane, card.text)
+      const filesDir = card.files?.[0]?.replace(/\\[^\\]+$/, '')
+      actions.openWith(card, { ...pane, model: card.model, filesDir }, promptFor(card))
     } catch (e) {
       notify(`Could not create a worktree. ${e}`)
     } finally {
@@ -301,8 +321,8 @@ export const actions = {
     return prompt
   },
 
-  addCards(cwd: string, texts: string[]): string[] {
-    const cards = texts.map((text): Card => ({ id: uid(), text, cwd, stage: 'todo', created: Date.now() }))
+  addCards(cwd: string, texts: string[], details: Partial<Card> = {}): string[] {
+    const cards = texts.map((text): Card => ({ ...details, id: uid(), text, cwd, stage: 'todo', created: Date.now() }))
     setCards((all) => [...all, ...cards])
     return cards.map((c) => c.id)
   },
@@ -319,7 +339,13 @@ export const actions = {
   forgetWorktree: (path: string) => setCards((cards) => forgetWorktree(cards, path)),
   editCard: (id: string) => set({ dialog: 'task', editing: id }),
   reviewCard: (id: string) => set({ dialog: 'review', editing: id }),
-  toggleBoard: () => set((s) => ({ board: !s.board })),
+  toggleBoard: () => set((s) => ({ board: !s.board || s.fullBoard, fullBoard: false })),
+  showFullBoard: (fullBoard: boolean) => set({ fullBoard }),
+  saveTemplate(text: string): void {
+    const name = text.split('\n', 1)[0].slice(0, 50)
+    set((s) => ({ templates: [...s.templates.filter((t) => t.name !== name), { id: uid(), name, text }] }))
+    notify(`Saved the template "${name}".`)
+  },
 
   /** Put an agent back to work in a worktree whose pane was closed. */
   openWorktree({ path, branch }: Worktree): void {
@@ -395,7 +421,7 @@ export const actions = {
   },
 
   activate(id: string): void {
-    set((s) => ({ activeId: id, zoomed: null, started: { ...s.started, [id]: true } }))
+    set((s) => ({ activeId: id, zoomed: null, fullBoard: false, started: { ...s.started, [id]: true } }))
     const focused = activeWorkspace()?.focused
     if (focused) actions.clearAttention(focused)
   },
@@ -535,7 +561,8 @@ const snapshot = (s: State): SavedState => ({
   board: s.board,
   cardAgent: s.cardAgent,
   isolateCards: s.isolateCards,
-  checks: s.checks
+  checks: s.checks,
+  templates: s.templates
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
@@ -552,6 +579,8 @@ export async function hydrate(): Promise<void> {
   }))
   if (saved) set({ ...saved, cards, started: saved.activeId ? { [saved.activeId]: true } : {} })
   set({ ready: true, shells })
+  // Without readable state there is no telling which files are still needed.
+  if (saved) api.keepAttachments(cards.flatMap((c) => c.files?.[0]?.split('\\').at(-2) ?? []))
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined

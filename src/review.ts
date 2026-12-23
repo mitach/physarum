@@ -1,6 +1,6 @@
 import { api } from './api'
 import { ask } from './board'
-import { projectKey } from './cards'
+import { projectKey, promptFor } from './cards'
 import { actions, agentFor, notify, paneOf, shortBranch, useStore } from './store'
 import type { Card } from './types'
 
@@ -18,7 +18,8 @@ const CHECK_DELAY_MS = 1200
 const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').slice(-KEEP)
 
 export const checksFor = (cwd: string): string => get().checks[projectKey(cwd)] ?? ''
-export const canReview = (command: string) => /^"?(?:[^"]*[\\/])?(claude|codex)(\.exe|\.cmd)?"?(\s|$)/i.test(command.trim())
+/** Claude and Codex, whose options we know. */
+export const takesModel = (command: string) => /^"?(?:[^"]*[\\/])?(claude|codex)(\.exe|\.cmd)?"?(\s|$)/i.test(command.trim())
 
 /** Run the project's checks where the card's agent worked. */
 export async function runChecks(cardId: string): Promise<void> {
@@ -87,7 +88,7 @@ export function sendBack(card: Card, comment: string): boolean {
     if (!ask(card.pane.id, comment, 'Sent back to the agent.')) return false
   } else {
     // Only Claude panes resume their conversation. Others need to hear about the task again.
-    const prompt = card.pane.sessionId ? comment : `You worked on this task in this folder before:\n${card.text}\n\nNow do this:\n${comment}`
+    const prompt = card.pane.sessionId ? comment : `You worked on this task in this folder before:\n${promptFor(card)}\n\nNow do this:\n${comment}`
     actions.reopenWith(card, prompt)
   }
   actions.noteOnCard(card.id, 'Sent back', comment)

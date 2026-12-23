@@ -1,5 +1,5 @@
 import { api } from './api'
-import { currentCard } from './cards'
+import { currentCard, promptFor } from './cards'
 import { actions, agentFor, notify, paneOf, useStore } from './store'
 import { TerminalSession } from './terminals'
 
@@ -50,7 +50,7 @@ export function giveCard(cardId: string, paneId: string): void {
   if (current && current !== card && (current.stage === 'working' || current.stage === 'waiting')) {
     return notify('That agent is still on another task.')
   }
-  if (!send(paneId, card.unsent ?? card.text)) return
+  if (!send(paneId, card.unsent ?? promptFor(card))) return
   actions.patchCard(cardId, { stage: 'working', pane: paneOf(s, paneId), started: Date.now(), unsent: undefined })
   actions.reveal(paneId)
 }
@@ -61,7 +61,7 @@ export async function startCard(cardId: string): Promise<void> {
   const card = s.cards.find((c) => c.id === cardId)
   if (!card || s.busy) return
   const agents = s.agents.filter((a) => a.command)
-  const agent = agents.find((a) => a.id === s.cardAgent) ?? agents[0]
+  const agent = agents.find((a) => a.id === (card.agentId ?? s.cardAgent)) ?? agents.find((a) => a.id === s.cardAgent) ?? agents[0]
   if (!agent) return notify('Add an agent in Settings first.')
   const isolate = s.isolateCards && (await api.gitProject(card.cwd)) !== null
   await actions.openForCard(card, agent.id, isolate)

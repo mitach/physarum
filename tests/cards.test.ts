@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentCard, follow, forgetWorktree, listItems, moveCard, retire, sameProject, stamp, workedFor } from '../src/cards.ts'
+import { byPriority, currentCard, follow, forgetWorktree, listItems, matches, moveCard, parseLabels, promptFor, uniqueProjects, retire, sameProject, stamp, workedFor } from '../src/cards.ts'
 import type { Card, Pane } from '../src/types.ts'
 
 const pane: Pane = { id: 'p', agentId: 'claude', cwd: 'C:\\x.worktrees\\claude-1', worktree: { path: 'C:\\x.worktrees\\claude-1', branch: 'physarum/claude-1' } }
@@ -60,4 +60,16 @@ test('history and time worked follow the columns', () => {
   assert.equal(workedFor(cards[0], 99_000), 5000)
   assert.deepEqual(cards[0].history, [{ at: 4000, stage: 'waiting' }, { at: 9000, stage: 'working' }, { at: 11_000, stage: 'review' }])
   assert.equal(stamp(cards, cards, 1), cards)
+})
+
+test('cards are found, ordered and described by their details', () => {
+  const bug = card('Fix login', { labels: ['bug', 'web-ui'], model: 'opus' })
+  for (const [query, found] of [['', true], ['LOGIN fix', true], ['#bug', true], ['#web opus', true], ['#login', false], ['codex', true], ['nope', false]] as const) {
+    assert.equal(matches(bug, query, 'Codex'), found, query)
+  }
+  assert.deepEqual(byPriority([card('low', { priority: 'low' }), card('a'), card('high', { priority: 'high' }), card('b')]).map((c) => c.id), ['high', 'a', 'b', 'low'])
+  assert.deepEqual(parseLabels(' Bug, #web ui,,bug '), ['bug', 'web-ui'])
+  assert.equal(promptFor(card('a')), 'a')
+  assert.equal(promptFor(card('a', { files: ['C:\\f\\x.png'] })), 'a\n\nAttached files:\n- C:\\f\\x.png')
+  assert.deepEqual(uniqueProjects(['C:\\a', 'C:\\b', 'c:\\A\\']), ['C:\\a', 'C:\\b'])
 })

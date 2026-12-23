@@ -59,6 +59,7 @@ export function Settings() {
         ))}
         <button type="button" onClick={() => setAgents([...agents, { id: crypto.randomUUID(), name: '', command: '', color: '#b59bd1' }])}>Add agent</button>
         <div className="buttons">
+          <button type="button" onClick={() => useStore.setState({ dialog: 'templates' })}>Task templates</button>
           <button type="button" onClick={() => useStore.setState({ dialog: 'shortcuts' })}>Keyboard shortcuts</button>
           <button className="primary" disabled={!valid}>Save</button>
         </div>
