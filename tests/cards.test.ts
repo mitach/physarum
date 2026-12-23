@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentCard, follow, forgetWorktree, listItems, moveCard, retire, sameProject } from '../src/cards.ts'
+import { currentCard, follow, forgetWorktree, listItems, moveCard, retire, sameProject, stamp, workedFor } from '../src/cards.ts'
 import type { Card, Pane } from '../src/types.ts'
 
 const pane: Pane = { id: 'p', agentId: 'claude', cwd: 'C:\\x.worktrees\\claude-1', worktree: { path: 'C:\\x.worktrees\\claude-1', branch: 'physarum/claude-1' } }
@@ -16,7 +16,7 @@ test('a card follows its agent', () => {
   assert.equal(follow(cards, 'other', 'done'), cards)
   const done = [card('a', { pane, started: 1, stage: 'done' })]
   assert.equal(follow(done, 'p', 'working'), done, 'finished cards stay finished')
-  const unsent = [card('a', { pane, started: 1, stage: 'waiting', unsent: true })]
+  const unsent = [card('a', { pane, started: 1, stage: 'waiting', unsent: 'a' })]
   assert.equal(follow(unsent, 'p', 'done'), unsent)
 })
 
@@ -48,4 +48,16 @@ test('lists become items and projects match despite spelling', () => {
   assert.deepEqual(listItems('- one\n\n* two\n3. three\n- [ ] four\n[x] five\n2 apples'), ['one', 'two', 'three', 'four', 'five', '2 apples'])
   assert.ok(sameProject('C:\\Work\\App\\', 'c:/work/app'))
   assert.ok(!sameProject('C:\\Work\\App', 'C:\\Work\\App2'))
+})
+
+test('history and time worked follow the columns', () => {
+  let cards = [card('a', { pane, started: 1, stage: 'working', since: 1000 })]
+  const step = (event: Parameters<typeof follow>[2], now: number) => (cards = stamp(cards, follow(cards, 'p', event), now))
+  step('needs-input', 4000)
+  step('working', 9000)
+  assert.equal(workedFor(cards[0], 10_000), 4000, 'waiting does not count')
+  step('done', 11_000)
+  assert.equal(workedFor(cards[0], 99_000), 5000)
+  assert.deepEqual(cards[0].history, [{ at: 4000, stage: 'waiting' }, { at: 9000, stage: 'working' }, { at: 11_000, stage: 'review' }])
+  assert.equal(stamp(cards, cards, 1), cards)
 })

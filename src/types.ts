@@ -63,8 +63,23 @@ export interface Card {
   started?: number
   /** The agent's pane as last seen, kept after it closes so it can be reopened. */
   pane?: Pane
-  /** The agent is open but couldn't be started with the task. */
-  unsent?: boolean
+  /** A prompt for the open agent, which couldn't be started with it. */
+  unsent?: string
+  /** When the card came to its column. */
+  since?: number
+  /** Time spent in Working before that, in milliseconds. */
+  worked?: number
+  history?: CardEvent[]
+  check?: { run: string; state: 'running' | 'passed' | 'failed'; output: string }
+  aiReview?: { run: string; state: 'running' | 'done' | 'failed'; agent: string; text: string }
+}
+
+/** Something that happened to a card: it moved to a column, or `note` says what. */
+export interface CardEvent {
+  at: number
+  stage?: Stage
+  note?: string
+  detail?: string
 }
 
 export interface Workspace {
@@ -105,6 +120,8 @@ export interface SavedState {
   cardAgent: string
   /** Started tasks each get a git worktree. */
   isolateCards: boolean
+  /** The command that checks finished tasks, by project. */
+  checks: Record<string, string>
 }
 
 export interface SpawnRequest {

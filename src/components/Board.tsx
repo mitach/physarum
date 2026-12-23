@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState, type DragEvent } from 'react'
-import { api } from '../api'
-import { ask, COMMIT_PROMPT, giveCard, reopenCard, resolvePrompt, startCard } from '../board'
-import { cardTitle, sameProject, STAGES } from '../cards'
+import { useState, type DragEvent } from 'react'
+import { giveCard, reopenCard, startCard } from '../board'
+import { cardTitle, projectKey, sameProject, STAGES } from '../cards'
 import { hint } from '../commands'
-import { actions, agentFor, notify, paneOf, shortBranch, useStore } from '../store'
-import type { Card, Conflict, Stage, Worktree } from '../types'
+import { actions, agentFor, paneOf, shortBranch, useStore } from '../store'
+import type { Card, Stage, Worktree } from '../types'
+import { CheckState, FinishButtons, Problem, summary, Worked } from './CardParts'
 import { Confirm } from './Confirm'
+import { useProject } from './useProject'
 
 export const CARD_DRAG = 'application/x-card'
 const isCard = (e: DragEvent) => e.dataTransfer.types.includes(CARD_DRAG)
@@ -22,22 +23,12 @@ export function Board({ cwd }: { cwd: string }) {
   const state = useStore()
   const cards = state.cards.filter((c) => sameProject(c.cwd, cwd))
   const [over, setOver] = useState<Stage | null>(null)
-  const [branch, setBranch] = useState<string | null | undefined>(undefined)
-  const [worktrees, setWorktrees] = useState<Worktree[]>([])
   const agents = state.agents.filter((a) => a.command)
 
-  const refresh = useCallback(async () => {
-    const project = await api.gitProject(cwd)
-    setBranch(project ? (project.branch ?? 'the current commit') : null)
-    setWorktrees(project ? await api.listWorktrees(cwd).catch(() => []) : [])
-  }, [cwd])
   // Agents commit while they work, so look again whenever one finishes.
   const reviewing = cards.filter((c) => c.stage === 'review').map((c) => c.id).join()
-  useEffect(() => {
-    void refresh()
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [refresh, reviewing])
+  const { branch, worktrees, refresh } = useProject(cwd, reviewing)
+  const checks = state.checks[projectKey(cwd)]
 
   return (
     <aside className="board" aria-label="Tasks" onMouseEnter={() => void refresh()}>
@@ -89,6 +80,9 @@ export function Board({ cwd }: { cwd: string }) {
           <input type="checkbox" disabled={branch === null} checked={state.isolateCards && branch !== null} onChange={(e) => useStore.setState({ isolateCards: e.target.checked })} />
           Give each task its own worktree
         </label>
+        <button className="checks" title={checks || 'Run a command when an agent finishes'} onClick={() => useStore.setState({ dialog: 'checks' })}>
+          {checks ? `Checks: ${checks}` : 'Set up checks...'}
+        </button>
       </footer>
     </aside>
   )
@@ -106,34 +100,7 @@ function CardView({ card, target, worktree, refresh }: CardProps) {
   const pane = useStore((s) => (card.pane ? paneOf(s, card.pane.id) : undefined))
   const agent = useStore((s) => card.pane && agentFor(s, card.pane))
   const busy = useStore((s) => s.busy !== null)
-  const [conflict, setConflict] = useState<Conflict | null>(null)
-  const [error, setError] = useState('')
-  const [merging, setMerging] = useState(false)
-  useEffect(() => {
-    setConflict(null)
-    setError('')
-  }, [card.stage])
-
-  const merge = async () => {
-    setMerging(true)
-    setError('')
-    try {
-      const clash = await api.mergeWorktree(card.cwd, worktree!.branch)
-      setConflict(clash)
-      if (!clash) {
-        notify(`Merged ${shortBranch(worktree!.branch)} into ${target}.`)
-        actions.moveCard(card.id, 'done')
-      }
-    } catch (e) {
-      setError(String(e))
-    }
-    setMerging(false)
-    await refresh()
-  }
-
   const review = card.stage === 'review'
-  const changed = worktree?.changed ?? 0
-  const ahead = worktree?.ahead ?? 0
   const stopped = card.pane && !pane && card.stage !== 'todo' && card.stage !== 'done'
   return (
     <article
@@ -151,29 +118,20 @@ function CardView({ card, target, worktree, refresh }: CardProps) {
       </div>
       {agent && (
         <small>
-          {agent.name}{card.pane?.worktree && `, ${shortBranch(card.pane.worktree.branch)}`}{stopped && ', closed'}
+          {[agent.name, card.pane?.worktree && shortBranch(card.pane.worktree.branch), stopped && 'closed'].filter(Boolean).join(', ')}
         </small>
       )}
       {card.unsent && <small>Send the task once the agent is ready.</small>}
-      {review && worktree && (
-        <small>
-          {changed ? `${changed} ${changed === 1 ? 'file' : 'files'} not committed` : ahead ? `${ahead} new ${ahead === 1 ? 'commit' : 'commits'}` : 'Nothing to merge'}
-        </small>
-      )}
-      {conflict && <small className="error" role="alert">Nothing was merged. It conflicts with {target} in {conflict.files.join(', ')}.</small>}
-      {error && <small className="error" role="alert">{error}</small>}
+      {card.stage !== 'todo' && <small><Worked card={card} /></small>}
+      {review && worktree && <small>{summary(worktree)}</small>}
+      {review && <CheckState card={card} />}
+      {review && <Problem card={card} target={target} />}
       <div className="card-actions">
         {(card.stage === 'todo' || (card.stage === 'waiting' && !card.pane)) && <button disabled={busy} onClick={() => void startCard(card.id)}>Start</button>}
         {card.unsent && pane && <button className="primary" onClick={() => giveCard(card.id, pane.id)}>Send task</button>}
         {stopped && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
-        {review && pane && changed > 0 && (
-          <button onClick={() => ask(pane.id, COMMIT_PROMPT, 'Asked the agent to commit. Merge once it has finished.')}>Ask to commit</button>
-        )}
-        {review && pane && conflict && (
-          <button onClick={() => ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
-        )}
-        {review && ahead > 0 && !changed && <button className="primary" disabled={merging} onClick={() => void merge()}>Merge</button>}
-        {review && <button title="Finish without merging" onClick={() => actions.moveCard(card.id, 'done')}>Done</button>}
+        {review && <button onClick={() => actions.reviewCard(card.id)}>Review</button>}
+        {review && <FinishButtons card={card} target={target} worktree={worktree} refresh={refresh} />}
       </div>
     </article>
   )

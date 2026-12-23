@@ -1,6 +1,6 @@
 [package]
 name = "physarum"
-version = "0.5.0"
+version = "0.6.0"
 description = "Tiled terminal workspaces for running many AI coding agents side by side"
 edition = "2024"
 
@@ -18,11 +18,10 @@ serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-winrt-notification = "0.9"
+tempfile = "3"
 tiny_http = { version = "0.12", default-features = false }
 which = "8"
-
-[dev-dependencies]
-tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 
 # Small and fast over quick to compile.
 [profile.release]

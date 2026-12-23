@@ -17,7 +17,7 @@ use crate::shells::{self, Shell};
 
 /// Set when the app itself is launched from an agent's terminal. Passing these on
 /// would make each pane believe it is nested inside that session.
-const DROP_ENV: [&str; 7] = [
+pub const DROP_ENV: [&str; 7] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_SESSION_ID",

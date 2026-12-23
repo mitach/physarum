@@ -58,6 +58,11 @@ task from anywhere. Press Start to open a new agent for a task, or drag its card
 agent that is already running. Cards then move by themselves: Working, Needs you, and
 Review, where you can merge the agent's worktree. Click a card to go to its terminal.
 
+"Review" on a finished task shows everything it changed. From there you can send it back with
+a comment, have a second agent look for problems without being able to change anything, or
+merge it. "Set up checks" picks a command, such as your tests, to run in the agent's folder
+whenever it finishes.
+
 Claude reports exactly what it is doing. For other agents Physarum goes by pauses in their
 output. Claude and Codex start with the task; any other agent opens first and gets it when
 you press "Send task".

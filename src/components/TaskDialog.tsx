@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { startCard } from '../board'
-import { listItems } from '../cards'
+import { listItems, STAGES } from '../cards'
 import { actions, activeWorkspace, folderName, notify, useStore } from '../store'
 import { Confirm } from './Confirm'
 import { Modal } from './Modal'
 
 /** Windows limits a command line to 32,767 characters, and the task is passed on one. */
 const MAX_TEXT = 15000
+
+const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /** Write a new task, or change the one being edited. */
 export function TaskDialog() {
@@ -52,6 +54,19 @@ export function TaskDialog() {
         </label>
       )}
       {card?.started && <p className="tip">Changes here don't reach an agent that already has this task.</p>}
+      {card?.history && (
+        <section className="history">
+          <h2>History</h2>
+          <ol>
+            {card.history.map((h, i) => (
+              <li key={i}>
+                <time>{when(h.at)}</time> <span>{h.note ?? `Moved to ${STAGES.find((s) => s.id === h.stage)?.name}`}</span>
+                {h.detail && <small>{h.detail}</small>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <div className="buttons">
         {card && <Confirm sure="Delete this task" onConfirm={() => { actions.deleteCards([card.id]); close() }}>Delete...</Confirm>}
         <span className="grow" />

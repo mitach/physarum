@@ -1,4 +1,4 @@
-import type { AgentEvent, Card, Pane, Stage } from './types'
+import type { AgentEvent, Card, CardEvent, Pane, Stage } from './types'
 
 export const STAGES: { id: Stage; name: string }[] = [
   { id: 'todo', name: 'To do' },
@@ -9,10 +9,32 @@ export const STAGES: { id: Stage; name: string }[] = [
 ]
 
 /** Windows paths ignore case, and a folder can be written with or without a trailing slash. */
-const key = (cwd: string) => cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
-export const sameProject = (a: string, b: string) => key(a) === key(b)
+export const projectKey = (cwd: string) => cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+export const sameProject = (a: string, b: string) => projectKey(a) === projectKey(b)
 
 export const cardTitle = (card: Card) => card.text.split('\n', 1)[0]
+
+const MAX_HISTORY = 100
+export const remember = (card: Card, event: CardEvent): Card => ({ ...card, history: [...(card.history ?? []), event].slice(-MAX_HISTORY) })
+
+/** Record when cards changed column, and how long each was worked on. */
+export function stamp(before: Card[], after: Card[], now: number): Card[] {
+  if (before === after) return after
+  const old = new Map(before.map((c) => [c.id, c]))
+  return after.map((card) => {
+    const was = old.get(card.id)
+    if (!was || was.stage === card.stage) return card
+    return remember({ ...card, since: now, worked: workedFor(was, now) }, { at: now, stage: card.stage })
+  })
+}
+
+export const workedFor = (card: Card, now: number) => (card.worked ?? 0) + (card.stage === 'working' ? now - (card.since ?? now) : 0)
+
+export function duration(ms: number): string {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return 'under a minute'
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
 
 /** The card a pane is on: the last one it was given. */
 export function currentCard(cards: Card[], paneId: string): Card | undefined {

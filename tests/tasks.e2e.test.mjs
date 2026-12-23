@@ -26,8 +26,8 @@ after(async () => {
 })
 
 const column = (name) => page.getByRole('region', { name, exact: true })
-const card = (title) => page.locator('.card', { hasText: title })
-const inColumn = (name, title) => column(name).locator('.card', { hasText: title }).waitFor({ timeout: 15000 })
+const card = (title) => page.locator('.card', { has: page.locator('.card-title', { hasText: title }) })
+const inColumn = (name, title) => column(name).locator('.card', { has: page.locator('.card-title', { hasText: title }) }).waitFor({ timeout: 15000 })
 const add = async (text, key = 'Enter') => {
   await page.keyboard.press('Control+Shift+KeyK')
   await page.getByLabel('Task', { exact: true }).last().fill(text)

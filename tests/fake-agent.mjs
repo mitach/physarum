@@ -12,7 +12,17 @@ const id = `physarum-fake-${randomUUID()}`
 const log = join(process.env.FAKE_AGENT_LOGS, `${id}.log`)
 createServer().listen(`\\\\.\\pipe\\${id}`, () => appendFileSync(log, `started\ncwd:${process.cwd()}\n`)).unref()
 console.log(`fake agent ${process.pid}`)
-createInterface({ input: process.stdin }).on('line', (line) => {
+// Reviews answer a prompt from their input and stop.
+const reviewing = process.argv[2] === 'exec'
+if (reviewing) {
+  let prompt = ''
+  process.stdin.on('data', (d) => (prompt += d)).on('end', () => {
+    appendFileSync(log, `review:${process.argv.slice(2).join(' ')}\n${prompt}`)
+    console.error('thinking')
+    console.log('made.txt:1 says too little.')
+    process.exit()
+  })
+} else createInterface({ input: process.stdin }).on('line', (line) => {
   appendFileSync(log, `got:${line}\n`)
   handle(line)
 })

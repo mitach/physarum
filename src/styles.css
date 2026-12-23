@@ -208,6 +208,41 @@ button.danger { border-color: #e5786d; color: #f1968c; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .card-actions button { margin-top: 6px; padding: 2px 9px; font-size: 12px; }
 
+.card small:empty { display: none; }
+.check-passed { color: #8fbf7f; }
+.check-failed { color: #f1968c; }
+.board .checks { width: 100%; margin-top: 8px; padding: 3px 8px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history { margin-top: 16px; }
+.history ol { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; }
+.history li { padding: 2px 0; }
+.history time { color: var(--dim); display: inline-block; min-width: 105px; }
+.history small { white-space: pre-wrap; margin-left: 109px; }
+
+.modal.review { width: min(1300px, calc(100vw - 40px)); height: calc(100vh - 80px); max-height: none; margin-top: 45px; overflow: hidden; }
+.review .modal-body { display: grid; height: 100%; padding: 0; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 330px; }
+.review header { grid-column: 1 / -1; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.review header h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review header p { margin: 0; }
+.review aside { overflow-y: auto; border-left: 1px solid var(--line); }
+.review aside section { padding: 12px 16px 14px; border-bottom: 1px solid var(--line); }
+.review aside p { margin: 0; }
+.review aside select { width: auto; margin-top: 6px; padding: 2px 6px; font-size: 12px; }
+.review pre { max-height: 260px; overflow: auto; margin: 7px 0 0; padding: 7px 9px; background: var(--base); border-radius: 5px; font: 12px/1.45 'Cascadia Code', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.review > .modal-body > footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--line); }
+.diff { overflow: auto; padding: 12px 14px; }
+.file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 5px; content-visibility: auto; contain-intrinsic-height: auto 300px; }
+.file-name { display: flex; gap: 10px; width: 100%; border: 0; text-align: left; overflow-wrap: anywhere; }
+.plus { color: #8fbf7f; }
+.minus { color: #f1968c; }
+.file .tip { padding: 8px 11px; }
+.lines { overflow-x: auto; padding: 3px 0; font: 12px/1.5 'Cascadia Code', Consolas, monospace; user-select: text; }
+.line { display: flex; width: max-content; min-width: 100%; white-space: pre; tab-size: 4; }
+.line i { flex: none; width: 46px; padding-right: 10px; text-align: right; font-style: normal; color: var(--dim); user-select: none; }
+.line.add { background: rgb(143 191 127 / 0.14); }
+.line.del { background: rgb(229 120 109 / 0.14); }
+.line.hunk { color: var(--dim); background: var(--raised); }
+.line:not(.hunk):hover { box-shadow: inset 2px 0 var(--signal); }
+
 .broadcast { flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--line); background: var(--panel); }
 .targets { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 7px; }
 .targets label { display: flex; align-items: center; gap: 5px; color: var(--dim); }
@@ -268,9 +303,10 @@ legend { padding: 0; margin-bottom: 4px; color: var(--dim); }
 
 .notice {
   position: fixed;
-  left: 50%;
-  bottom: 22px;
+  inset: auto auto 22px 50%;
   translate: -50%;
+  margin: 0;
+  color: inherit;
   padding: 8px 14px;
   background: var(--raised);
   border: 1px solid #3a4148;

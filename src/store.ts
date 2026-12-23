@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { api } from './api'
-import { follow, forgetWorktree, moveCard, retire, sameProject } from './cards'
-import type { Agent, AgentEvent, Card, Pane, Preset, SavedState, Shell, Stage, Tree, Workspace, Worktree } from './types'
+import { follow, forgetWorktree, moveCard, remember, retire, sameProject, stamp } from './cards'
+import type { Agent, AgentEvent, Card, Conflict, Pane, Preset, SavedState, Shell, Stage, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -37,8 +37,10 @@ interface State extends SavedState {
   activity: Record<string, AgentEvent['type']>
   /** Tasks for panes that are about to start. */
   prompts: Record<string, string>
-  /** The card open in the task dialog. None when writing a new one. */
+  /** The card open in a dialog. None when writing a new one. */
   editing: string | null
+  /** Why a card's last merge didn't work. */
+  problems: Record<string, { conflict?: Conflict; error?: string }>
   /** Bumped to replace a pane's process with a fresh one. */
   generation: Record<string, number>
   confirmClose: string | null
@@ -60,6 +62,7 @@ export const useStore = create<State>()(() => ({
   board: false,
   cardAgent: 'claude',
   isolateCards: true,
+  checks: {},
   ready: false,
   shells: [],
   dialog: null,
@@ -70,6 +73,7 @@ export const useStore = create<State>()(() => ({
   activity: {},
   prompts: {},
   editing: null,
+  problems: {},
   generation: {},
   confirmClose: null,
   notice: null,
@@ -86,6 +90,12 @@ export const agentFor = (s: State, pane: Pane): Agent =>
 
 function patch(id: string, fn: (w: Workspace) => Partial<Workspace>): void {
   set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...fn(w) } : w)) }))
+}
+
+function setCards(change: (cards: Card[]) => Card[]): void {
+  const { cards } = get()
+  const next = stamp(cards, change(cards), Date.now())
+  if (next !== cards) set({ cards: next })
 }
 
 /** The built-in terminal entry, unless it was given a command to run. */
@@ -267,14 +277,22 @@ export const actions = {
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
       const pane = await preparePane(agentId, card.cwd, isolate)
-      set((s) => ({ prompts: { ...s.prompts, [pane.id]: card.text } }))
-      actions.patchCard(card.id, { stage: 'working', pane, started: Date.now(), unsent: undefined })
-      actions.openPane(card.cwd, pane)
+      actions.openWith(card, pane, card.text)
     } catch (e) {
       notify(`Could not create a worktree. ${e}`)
     } finally {
       set({ busy: null })
     }
+  },
+  /** Open a pane that begins with a prompt about a card. */
+  openWith(card: Card, pane: Pane, prompt: string): void {
+    set((s) => ({ prompts: { ...s.prompts, [pane.id]: prompt } }))
+    actions.patchCard(card.id, { stage: 'working', pane, started: Date.now(), unsent: undefined })
+    actions.openPane(card.cwd, pane)
+  },
+  /** Bring back a card's closed agent with something new to do. */
+  reopenWith(card: Card, prompt: string): void {
+    if (card.pane) actions.openWith(card, card.pane, prompt)
   },
   /** The task a starting pane should begin with. Restarting the pane won't repeat it. */
   takePrompt(paneId: string): string | undefined {
@@ -285,18 +303,22 @@ export const actions = {
 
   addCards(cwd: string, texts: string[]): string[] {
     const cards = texts.map((text): Card => ({ id: uid(), text, cwd, stage: 'todo', created: Date.now() }))
-    set((s) => ({ cards: [...s.cards, ...cards] }))
+    setCards((all) => [...all, ...cards])
     return cards.map((c) => c.id)
   },
-  patchCard: (id: string, change: Partial<Card>) => set((s) => ({ cards: s.cards.map((c) => (c.id === id ? { ...c, ...change } : c)) })),
-  deleteCards: (gone: string[]) => set((s) => ({ cards: s.cards.filter((c) => !gone.includes(c.id)) })),
-  moveCard: (id: string, stage: Stage, before?: string) => set((s) => ({ cards: moveCard(s.cards, id, stage, before) })),
+  patchCard: (id: string, change: Partial<Card>) => setCards((cards) => cards.map((c) => (c.id === id ? { ...c, ...change } : c))),
+  noteOnCard: (id: string, note: string, detail?: string) =>
+    setCards((cards) => cards.map((c) => (c.id === id ? remember(c, { at: Date.now(), note, detail }) : c))),
+  setProblem: (id: string, problem?: State['problems'][string]) =>
+    set((s) => ({ problems: problem ? { ...s.problems, [id]: problem } : omit(s.problems, [id]) })),
+  deleteCards: (gone: string[]) => setCards((cards) => cards.filter((c) => !gone.includes(c.id))),
+  moveCard: (id: string, stage: Stage, before?: string) => setCards((cards) => moveCard(cards, id, stage, before)),
   followCard(paneId: string, event: AgentEvent['type']): void {
-    const cards = follow(get().cards, paneId, event)
-    if (cards !== get().cards) set({ cards })
+    setCards((cards) => follow(cards, paneId, event))
   },
-  forgetWorktree: (path: string) => set((s) => ({ cards: forgetWorktree(s.cards, path) })),
+  forgetWorktree: (path: string) => setCards((cards) => forgetWorktree(cards, path)),
   editCard: (id: string) => set({ dialog: 'task', editing: id }),
+  reviewCard: (id: string) => set({ dialog: 'review', editing: id }),
   toggleBoard: () => set((s) => ({ board: !s.board })),
 
   /** Put an agent back to work in a worktree whose pane was closed. */
@@ -326,13 +348,13 @@ export const actions = {
     if (!tree) return actions.closeWorkspace(w.id)
     const order = ids(w.tree)
     const next = order[order.indexOf(paneId) + 1] ?? order[order.indexOf(paneId) - 1]
+    setCards((cards) => retire(cards, [w.panes[paneId]]))
     patch(w.id, () => ({
       tree,
       panes: omit(w.panes, [paneId]),
       focused: w.focused === paneId ? next : w.focused
     }))
     set((s) => ({
-      cards: retire(s.cards, [w.panes[paneId]]),
       status: omit(s.status, [paneId]),
       activity: omit(s.activity, [paneId]),
       generation: omit(s.generation, [paneId]),
@@ -351,6 +373,7 @@ export const actions = {
 
   closeWorkspace(id: string): void {
     const closing = get().workspaces.find((w) => w.id === id)
+    if (closing) setCards((cards) => retire(cards, Object.values(closing.panes)))
     set((s) => {
       const i = s.workspaces.findIndex((w) => w.id === id)
       if (i < 0) return s
@@ -363,7 +386,6 @@ export const actions = {
         confirmClose: null,
         zoomed: null,
         started: { ...omit(s.started, [id]), ...(next ? { [next]: true as const } : {}) },
-        cards: retire(s.cards, Object.values(s.workspaces[i].panes)),
         status: omit(s.status, gone),
         activity: omit(s.activity, gone),
         generation: omit(s.generation, gone)
@@ -512,14 +534,22 @@ const snapshot = (s: State): SavedState => ({
   cards: s.cards,
   board: s.board,
   cardAgent: s.cardAgent,
-  isolateCards: s.isolateCards
+  isolateCards: s.isolateCards,
+  checks: s.checks
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
 export async function hydrate(): Promise<void> {
   const [saved, shells] = await Promise.all([api.loadState(), api.listShells()])
-  // Agents stop with the app, so nothing is being worked on yet.
-  const cards = (saved?.cards ?? []).map((c): Card => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c))
+  // Agents and checks stop with the app, so nothing is running yet.
+  const cards = (saved?.cards ?? []).map((c): Card => ({
+    ...c,
+    stage: c.stage === 'working' ? 'waiting' : c.stage,
+    // Version 0.5 only saved whether it was unsent.
+    unsent: c.unsent && (typeof c.unsent === 'string' ? c.unsent : c.text),
+    check: c.check?.state === 'running' ? undefined : c.check,
+    aiReview: c.aiReview?.state === 'running' ? undefined : c.aiReview
+  }))
   if (saved) set({ ...saved, cards, started: saved.activeId ? { [saved.activeId]: true } : {} })
   set({ ready: true, shells })
 
@@ -534,5 +564,9 @@ export async function hydrate(): Promise<void> {
     clearTimeout(timer)
     timer = setTimeout(save, 400)
   })
-  api.onClosing(save)
+  api.onClosing(() => {
+    // Count the time worked until now.
+    setCards((cards) => cards.map((c) => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c)))
+    return save()
+  })
 }

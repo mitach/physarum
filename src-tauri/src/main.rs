@@ -3,6 +3,7 @@
 mod claude;
 mod command;
 mod hooks;
+mod jobs;
 mod ptys;
 mod shells;
 mod store;
@@ -17,6 +18,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use hooks::AgentHooks;
+use jobs::{Finished, Jobs};
 use ptys::{Ptys, SpawnRequest, Spawned};
 use shells::Shell;
 use store::Store;
@@ -119,6 +121,30 @@ fn remove_worktree(dir: String, branch: String, discard: bool) -> Result<Option<
     worktree::remove(Path::new(&dir), &branch, discard)
 }
 
+#[tauri::command(async)]
+fn list_changes(dir: String, branch: Option<String>) -> Result<worktree::Changes, String> {
+    worktree::changes(Path::new(&dir), branch.as_deref())
+}
+
+// These can take minutes, so they stay off the threads that serve other commands.
+#[tauri::command]
+async fn run_check(app: AppHandle, id: String, cwd: String, command: String) -> Result<Finished, String> {
+    let run = move || app.state::<Jobs>().check(&id, &cwd, &command, Duration::from_secs(20 * 60));
+    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_review(app: AppHandle, id: String, cwd: String, command: String, prompt: String) -> Result<Finished, String> {
+    let argv = command::plan_review(&command).ok_or("Only Claude and Codex can review.")?;
+    let run = move || app.state::<Jobs>().answer(&id, &cwd, &argv, &prompt, Duration::from_secs(15 * 60));
+    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_job(jobs: State<Jobs>, id: String) {
+    jobs.stop(&id);
+}
+
 /// Show a Windows notification. Clicking it brings the pane forward.
 #[tauri::command(async)]
 fn notify(app: AppHandle, title: String, body: String, pane: String) -> Result<(), String> {
@@ -161,6 +187,7 @@ fn main() {
     }
     builder
         .manage(Ptys::default())
+        .manage(Jobs::default())
         .manage(shells::detect())
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -179,6 +206,10 @@ fn main() {
             list_worktrees,
             merge_worktree,
             remove_worktree,
+            list_changes,
+            run_check,
+            run_review,
+            stop_job,
             notify,
             quit
         ])

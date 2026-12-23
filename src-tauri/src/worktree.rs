@@ -45,11 +45,27 @@ pub struct Conflict {
     files: Vec<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct Changes {
+    /// In git's unified diff format.
+    patch: String,
+    truncated: bool,
+}
+
+const MAX_PATCH: usize = 2 * 1024 * 1024;
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    git_with(dir, args, None)
+}
+
+fn git_with(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         command.env_remove(name);
+    }
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
     }
     #[cfg(windows)]
     {
@@ -164,6 +180,31 @@ pub fn merge(dir: &Path, branch: &str) -> Result<Option<Conflict>, String> {
     // The agent's folder has its own HEAD, so a detached one needs its commit id.
     let target = git(dir, &["symbolic-ref", "--short", "--quiet", "HEAD"]).or_else(|_| git(dir, &["rev-parse", "HEAD"]))?;
     Ok(Some(Conflict { target, files }))
+}
+
+/// Everything a worktree would add to the project, committed or not. Without a branch,
+/// the project folder's own uncommitted changes.
+pub fn changes(dir: &Path, branch: Option<&str>) -> Result<Changes, String> {
+    let (path, base) = match branch {
+        Some(branch) => {
+            let worktree = find(dir, branch)?.ok_or("That worktree no longer exists")?;
+            (worktree.path, git(dir, &["merge-base", "HEAD", &format!("refs/heads/{branch}")])?)
+        }
+        None => (native(&git(dir, &["rev-parse", "--show-toplevel"])?), "HEAD".into()),
+    };
+    // New files only show up in a diff once the index mentions them. A copy of the
+    // index keeps the real one as the agent left it.
+    let index = native(&git(&path, &["rev-parse", "--path-format=absolute", "--git-path", "index"])?);
+    let copy = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?.into_temp_path();
+    std::fs::copy(index, &copy).map_err(|e| e.to_string())?;
+    git_with(&path, &["add", "--intent-to-add", "--all"], Some(&copy))?;
+    let args = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", &base];
+    let mut patch = git_with(&path, &args, Some(&copy))?;
+    let truncated = patch.len() > MAX_PATCH;
+    if truncated {
+        patch.truncate(patch.floor_char_boundary(MAX_PATCH));
+    }
+    Ok(Changes { patch, truncated })
 }
 
 /// Wait until no program is using a folder. Windows refuses to rename one that is in
@@ -302,6 +343,29 @@ mod tests {
         commit(&made.path, "app/é.txt", "me and agent");
         assert!(merge(&root, &made.branch).unwrap().is_none());
         assert_eq!(fs::read_to_string(root.join("app/é.txt")).unwrap(), "me and agent");
+    }
+
+    #[test]
+    fn changes_cover_committed_edited_and_new_files_only() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "one\n");
+        let made = create(&root, "Claude").unwrap();
+        commit(&made.path, "app/b.txt", "committed\n");
+        fs::write(made.path.join("app/a.txt"), "edited\n").unwrap();
+        fs::write(made.path.join("né w.txt"), "new\n").unwrap();
+        commit(&root, "mine.txt", "mine\n");
+        let before = git(&made.path, &["status", "--porcelain"]).unwrap();
+        let patch = changes(&root, Some(&made.branch)).unwrap().patch;
+        for part in ["+committed", "-one", "+edited", "b/né w.txt", "+new"] {
+            assert!(patch.contains(part), "{part} in {patch}");
+        }
+        assert!(!patch.contains("mine"), "the project's own newer work isn't the agent's");
+        assert_eq!(git(&made.path, &["status", "--porcelain"]).unwrap(), before, "the index is untouched");
+
+        assert!(changes(&root, None).unwrap().patch.is_empty());
+        fs::write(root.join("mine.txt"), "changed\n").unwrap();
+        assert!(changes(&root.join("app"), None).unwrap().patch.contains("+changed"));
+        assert!(changes(&root, Some("main")).is_err());
     }
 
     #[test]

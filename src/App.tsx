@@ -3,9 +3,12 @@ import { Board } from './components/Board'
 import { Broadcast } from './components/Broadcast'
 import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
 import { Launcher } from './components/Launcher'
+import { Notice } from './components/Notice'
 import { Palette } from './components/Palette'
 import { TabBar } from './components/TabBar'
 import { Worktrees } from './components/Worktrees'
+import { ChecksDialog } from './components/ChecksDialog'
+import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
@@ -89,10 +92,12 @@ export function App() {
       {dialog === 'palette' && <Palette />}
       {dialog === 'settings' && <Settings />}
       {dialog === 'worktrees' && <Worktrees />}
+      {dialog === 'review' && <ReviewDialog />}
+      {dialog === 'checks' && <ChecksDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}
-      {(busy || notice) && <div className="notice" role="status">{busy ?? notice}</div>}
+      {(busy || notice) && <Notice text={busy ?? notice ?? ''} />}
     </div>
   )
 }

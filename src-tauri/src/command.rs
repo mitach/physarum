@@ -71,6 +71,27 @@ fn prompted(command: &str, extra: &[String], prompt: &str, find: impl Fn(&str) -
     Some(plan_with(command, &extra, find)).filter(|launch| matches!(launch, Launch::Direct(_)))
 }
 
+/// How to have an agent answer a prompt from its input without a terminal. It can read
+/// the project's files but not change anything.
+pub fn plan_review(command: &str) -> Option<Vec<String>> {
+    review(command, find)
+}
+
+fn review(command: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<Vec<String>> {
+    let words = split(command.trim())?;
+    let flags = words.len() - 1;
+    let Launch::Direct(mut argv) = plan_with(command, &[], find) else { return None };
+    match Path::new(&words[0]).file_stem()?.to_str()?.to_ascii_lowercase().as_str() {
+        "claude" => argv.extend(["-p", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--no-session-persistence"].map(String::from)),
+        "codex" => {
+            argv.insert(argv.len() - flags, "exec".into());
+            argv.extend(["--sandbox", "read-only", "--ephemeral", "-"].map(String::from));
+        }
+        _ => return None,
+    }
+    Some(argv)
+}
+
 /// The Node program and script behind a command npm installed. Running them directly
 /// avoids cmd, whose quoting rules make arguments with spaces or symbols unsafe.
 fn npm_script(shim: &Path, find: impl Fn(&str) -> Option<PathBuf>) -> Option<[String; 2]> {
@@ -185,6 +206,16 @@ mod tests {
         assert_eq!(prompted("codex -m x", &[], task, find), Some(direct(&[r"C:\node\node.exe", &script, "-m", "x", "--", task])));
         std::fs::write(&shim, "@echo off\r\nsomething else %*\r\n").unwrap();
         assert_eq!(prompted("codex", &[], task, find), None, "an unknown batch file can't be trusted with it");
+    }
+
+    #[test]
+    fn reviews_cannot_change_anything() {
+        let find = |program: &str| Some(PathBuf::from(format!(r"C:\bin\{program}.exe")));
+        let claude = review("claude --model opus", find).unwrap();
+        assert_eq!(claude[..6], [r"C:\bin\claude.exe", "--model", "opus", "-p", "--tools", "Read,Grep,Glob"]);
+        assert_eq!(review("codex -m x", find).unwrap(), [r"C:\bin\codex.exe", "exec", "-m", "x", "--sandbox", "read-only", "--ephemeral", "-"]);
+        assert_eq!(review("aider", find), None);
+        assert_eq!(review("claude | tee", find), None);
     }
 
     #[test]

@@ -145,8 +145,8 @@ export class TerminalSession {
       this.term.writeln(`\x1b[31m${e}\x1b[0m`)
       return this.markDead()
     } finally {
-      const card = prompt !== undefined && !sent && currentCard(useStore.getState().cards, this.paneId)
-      if (card) actions.patchCard(card.id, { stage: 'waiting', unsent: true })
+      const card = !sent && currentCard(useStore.getState().cards, this.paneId)
+      if (prompt && card) actions.patchCard(card.id, { stage: 'waiting', unsent: prompt })
     }
     if (this.disposed) return api.kill(this.ptyId)
     // The pane may have been resized while the process was starting.

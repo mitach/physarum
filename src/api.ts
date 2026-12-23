@@ -33,6 +33,13 @@ export const api = {
   removeWorktree: (dir: string, branch: string, discard: boolean) =>
     invoke<Worktree | null>('remove_worktree', { dir, branch, discard }),
 
+  /** What a worktree adds to the project, or without a branch, the project's uncommitted changes. */
+  listChanges: (dir: string, branch?: string) => invoke<{ patch: string; truncated: boolean }>('list_changes', { dir, branch }),
+  runCheck: (id: string, cwd: string, command: string) => invoke<{ ok: boolean; output: string }>('run_check', { id, cwd, command }),
+  runReview: (id: string, cwd: string, command: string, prompt: string) =>
+    invoke<{ ok: boolean; output: string }>('run_review', { id, cwd, command, prompt }),
+  stopJob: (id: string) => void invoke('stop_job', { id }),
+
   readClipboard: () => invoke<string>('read_clipboard'),
   writeClipboard: (text: string) => void invoke('write_clipboard', { text }),
   openExternal: (url: string) => void invoke('open_external', { url }),

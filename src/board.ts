@@ -30,11 +30,12 @@ function send(paneId: string, text: string): boolean {
 }
 
 /** Send a follow-up to an agent and show it. */
-export function ask(paneId: string, prompt: string, message: string): void {
-  if (!send(paneId, prompt)) return
+export function ask(paneId: string, prompt: string, message: string): boolean {
+  if (!send(paneId, prompt)) return false
   actions.followCard(paneId, 'working')
   actions.reveal(paneId)
   notify(message)
+  return true
 }
 
 /** Hand a card to an agent that is already running. */
@@ -49,7 +50,7 @@ export function giveCard(cardId: string, paneId: string): void {
   if (current && current !== card && (current.stage === 'working' || current.stage === 'waiting')) {
     return notify('That agent is still on another task.')
   }
-  if (!send(paneId, card.text)) return
+  if (!send(paneId, card.unsent ?? card.text)) return
   actions.patchCard(cardId, { stage: 'working', pane: paneOf(s, paneId), started: Date.now(), unsent: undefined })
   actions.reveal(paneId)
 }

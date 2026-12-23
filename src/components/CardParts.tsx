@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react'
+import { ask, COMMIT_PROMPT, resolvePrompt } from '../board'
+import { duration, workedFor } from '../cards'
+import { fixChecks, mergeCard } from '../review'
+import { actions, paneOf, useStore } from '../store'
+import type { Card, Worktree } from '../types'
+
+/** How long the agent has worked on a card, counting along while it does. */
+export function Worked({ card }: { card: Card }) {
+  const [, tick] = useState(0)
+  const working = card.stage === 'working'
+  useEffect(() => {
+    if (!working) return
+    const timer = setInterval(() => tick((n) => n + 1), 15_000)
+    return () => clearInterval(timer)
+  }, [working])
+  const time = workedFor(card, Date.now())
+  return time < 1000 && !working ? null : <>Worked {duration(time)}</>
+}
+
+export function CheckState({ card }: { card: Card }) {
+  if (!card.check) return null
+  const text = { running: 'Checks running...', passed: 'Checks passed', failed: 'Checks failed' }[card.check.state]
+  return <small className={`check-${card.check.state}`}>{text}</small>
+}
+
+export const summary = (w: Worktree) =>
+  w.changed ? `${w.changed} ${w.changed === 1 ? 'file' : 'files'} not committed`
+  : w.ahead ? `${w.ahead} new ${w.ahead === 1 ? 'commit' : 'commits'}`
+  : 'Nothing to merge'
+
+export function Problem({ card, target }: { card: Card; target?: string | null }) {
+  const problem = useStore((s) => s.problems[card.id])
+  if (!problem) return null
+  return (
+    <small className="error" role="alert">
+      {problem.conflict ? `Nothing was merged. It conflicts with ${target} in ${problem.conflict.files.join(', ')}.` : problem.error}
+    </small>
+  )
+}
+
+/** What can be done with finished work. */
+export function FinishButtons({ card, target, worktree, refresh }: { card: Card; target?: string | null; worktree?: Worktree; refresh: () => Promise<void> }) {
+  const pane = useStore((s) => (card.pane ? paneOf(s, card.pane.id) : undefined))
+  const conflict = useStore((s) => s.problems[card.id]?.conflict)
+  const [merging, setMerging] = useState(false)
+  const failed = card.check?.state === 'failed'
+  return (
+    <>
+      {pane && failed && <button onClick={() => fixChecks(card)}>Ask to fix</button>}
+      {pane && !!worktree?.changed && (
+        <button onClick={() => ask(pane.id, COMMIT_PROMPT, 'Asked the agent to commit. Merge once it has finished.')}>Ask to commit</button>
+      )}
+      {pane && conflict && (
+        <button onClick={() => ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
+      )}
+      {worktree && worktree.ahead > 0 && !worktree.changed && (
+        <button
+          className={failed ? '' : 'primary'}
+          disabled={merging}
+          onClick={async () => {
+            setMerging(true)
+            await mergeCard(card, worktree.branch, target ?? 'your branch')
+            setMerging(false)
+            await refresh()
+          }}
+        >
+          {failed ? 'Merge anyway' : 'Merge'}
+        </button>
+      )}
+      <button title="Finish without merging" onClick={() => actions.moveCard(card.id, 'done')}>Done</button>
+    </>
+  )
+}
