@@ -1,19 +1,17 @@
-# Orchestrator
+# Physarum
 
-A desktop app for running many AI coding agents side by side. Each tab is a project
-folder with up to 16 tiled terminals running Claude, Codex, a plain shell, or any
-command you add.
+A small Windows app for running many AI coding agents side by side. Each tab is a
+project folder with up to 16 tiled terminals running Claude, Codex, a plain shell, or
+any command you add.
 
-## Run it
+It is named after *Physarum polycephalum*, a slime mold with no brain that explores
+many paths at once and settles on an efficient network between them.
 
-```
-npm install
-npm run dev      # development, with hot reload
-npm run build && npm start
-npm run dist     # Windows installer in dist/
-```
+## Install
 
-If Electron reports it isn't installed, run `npx install-electron` once.
+Run `Physarum_<version>_x64-setup.exe` from the Releases page. It installs for your
+user account only. The installer isn't signed, so SmartScreen may warn you: choose
+"More info", then "Run anyway". Claude Code and Codex are installed separately.
 
 ## Shortcuts
 
@@ -35,25 +33,34 @@ If Electron reports it isn't installed, run `npx install-electron` once.
 
 Drag a pane by its header to dock it beside another pane, or onto the middle of one
 to swap them. Drag tabs to reorder. Double-click a tab or pane name to rename it.
-Shortcuts are defined in `src/renderer/src/commands.ts`.
+Shortcuts are defined in `src/commands.ts`.
+
+## Develop
+
+You need Node, Rust, and the Visual Studio C++ build tools with a Windows SDK.
+
+```
+npm install
+npm run dev         # hot reload
+npm run build       # installer in src-tauri/target/release/bundle/nsis/
+npm run typecheck
+npm test            # layout and Rust unit tests
+npm run test:e2e    # drives the real app with a fake agent, no tokens used
+```
 
 ## How it works
 
-- **Layout** (`src/renderer/src/layout.ts`): a split tree of pure functions. Panes are
-  rendered as a flat list positioned from it, so rearranging never restarts a terminal.
-- **Processes** (`src/main/ptys.ts`): each pane is a PowerShell running the agent's
-  command, so quitting the agent leaves you at a prompt.
-- **Claude conversations** (`src/main/claude.ts`): each Claude pane has its own session
-  id and resumes it after a restart.
-- **Status**: Claude reports through hooks to a token-protected listener on 127.0.0.1
-  (`src/main/hooks.ts`), passed with `--settings` so your own Claude settings are
-  untouched. Other agents count as finished when their output pauses.
-- **Saved state**: `%APPDATA%\Orchestrator\state.json`.
+A Rust backend (Tauri) and a React interface using xterm.js, shown in the WebView2
+that ships with Windows.
 
-## Tests
-
-```
-npm run typecheck
-npm test            # layout, Claude command and hook tests
-npm run test:e2e    # drives the real app with a fake agent, no tokens used
-```
+- **Layout** (`src/layout.ts`): a split tree of pure functions. Panes are rendered as a
+  flat list positioned from it, so rearranging never restarts a terminal.
+- **Processes** (`src-tauri/src/ptys.rs`, `command.rs`): agents start directly. When you
+  quit one, PowerShell takes over the pane. Commands using shell syntax run in
+  PowerShell from the start.
+- **Claude conversations** (`claude.rs`): each Claude pane has its own session id and
+  resumes it after a restart.
+- **Status** (`hooks.rs`): Claude reports through hooks to a token-protected listener on
+  127.0.0.1, passed with `--settings` so your own Claude settings are untouched. Other
+  agents count as finished when their output pauses.
+- **Saved state**: `%APPDATA%\dev.physarum.desktop\state.json`.

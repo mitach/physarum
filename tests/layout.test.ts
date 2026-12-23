@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { grid, ids, insert, measure, move, neighbor, remove, resize, swap } from '../src/renderer/src/layout.ts'
+import { grid, ids, insert, measure, move, neighbor, remove, resize, swap } from '../src/layout.ts'
 
 const names = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`)
 const area = (t: ReturnType<typeof grid>) => [...measure(t).panes.values()].reduce((s, r) => s + r.w * r.h, 0)

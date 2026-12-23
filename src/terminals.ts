@@ -1,0 +1,273 @@
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { Terminal } from '@xterm/xterm'
+import { api } from './api'
+import { actions, activeWorkspace, agentFor, useStore } from './store'
+import type { AgentEvent, PaneOutput } from './types'
+
+const THEME = {
+  background: '#15181b',
+  foreground: '#d6dade',
+  cursor: '#f0c36a',
+  cursorAccent: '#15181b',
+  selectionBackground: '#3d4a57',
+  black: '#24292e',
+  red: '#e5786d',
+  green: '#8fbf7f',
+  yellow: '#e3b85f',
+  blue: '#7aa7d9',
+  magenta: '#c393cf',
+  cyan: '#6fbdb5',
+  white: '#ccd1d6',
+  brightBlack: '#6e7881',
+  brightRed: '#f1968c',
+  brightGreen: '#abd69c',
+  brightYellow: '#f2ce82',
+  brightBlue: '#9cc1ea',
+  brightMagenta: '#d8b0e2',
+  brightCyan: '#93d6cf',
+  brightWhite: '#f3f5f7'
+}
+
+/** Output pauses this long before an agent counts as finished. */
+const QUIET_MS = 2500
+/** Shorter bursts are redraws, not work worth announcing. */
+const MIN_WORK_MS = 3000
+/** Output right after a keypress or resize is an echo or repaint. */
+const ECHO_MS = 500
+const SETTLE_MS = 1500
+
+const live = new Map<string, TerminalSession>()
+
+api.onAgentEvent((id, event) => live.get(id)?.report(event))
+api.onNotificationClick((paneId) => {
+  const home = useStore.getState().workspaces.find((w) => w.panes[paneId])
+  if (!home) return
+  actions.activate(home.id)
+  actions.focus(paneId)
+})
+
+/** One xterm bound to one process. */
+export class TerminalSession {
+  readonly term: Terminal
+  private fit = new FitAddon()
+  private webgl: WebglAddon | null = null
+  private ptyId: string
+  private observer: ResizeObserver
+  private fitTimer: ReturnType<typeof setTimeout> | undefined
+  private quietTimer: ReturnType<typeof setTimeout> | undefined
+  private workingSince = 0
+  private ignoreUntil = 0
+  /** The agent reports its own state, so its output says nothing about it. */
+  private reports = false
+  private agentQuit = false
+  private dead = false
+  private disposed = false
+
+  constructor(
+    private paneId: string,
+    generation: number,
+    private host: HTMLElement
+  ) {
+    this.ptyId = `${paneId}:${generation}`
+    this.term = new Terminal({
+      theme: THEME,
+      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontSize: useStore.getState().fontSize,
+      scrollback: 8000,
+      cursorBlink: true,
+      allowProposedApi: true,
+      windowsPty: navigator.userAgent.includes('Windows') ? { backend: 'conpty', buildNumber: 22621 } : undefined
+    })
+    this.term.loadAddon(this.fit)
+    this.term.loadAddon(new WebLinksAddon((_e, url) => api.openExternal(url)))
+    this.term.open(host)
+    this.term.attachCustomKeyEventHandler((e) => this.onKey(e))
+    this.term.onData((data) => {
+      if (this.dead) {
+        if (data === '\r') actions.restartPane(this.paneId)
+        return
+      }
+      this.quietFor(ECHO_MS)
+      api.write(this.ptyId, data)
+    })
+    this.term.onResize(({ cols, rows }) => {
+      this.quietFor(SETTLE_MS)
+      api.resize(this.ptyId, cols, rows)
+    })
+    this.term.onBell(() => this.alert())
+    live.set(this.ptyId, this)
+    this.fitNow()
+    this.observer = new ResizeObserver(() => {
+      clearTimeout(this.fitTimer)
+      this.fitTimer = setTimeout(() => this.fitNow(), 60)
+    })
+    this.observer.observe(host)
+    void this.start()
+  }
+
+  static forPane(paneId: string): TerminalSession | undefined {
+    for (const s of live.values()) if (s.paneId === paneId) return s
+    return undefined
+  }
+
+  private async start(): Promise<void> {
+    const state = useStore.getState()
+    const pane = state.workspaces.find((w) => w.panes[this.paneId])?.panes[this.paneId]
+    if (!pane) return
+    this.quietFor(SETTLE_MS)
+    const { cols, rows } = this.term
+    try {
+      const { reports } = await api.spawn(
+        { id: this.ptyId, cwd: pane.cwd, command: agentFor(state, pane).command, sessionId: pane.sessionId, cols, rows },
+        (output) => this.receive(output)
+      )
+      this.reports = reports && !this.agentQuit
+    } catch (e) {
+      if (this.disposed) return
+      this.term.writeln(`\x1b[31m${e}\x1b[0m`)
+      return this.markDead()
+    }
+    if (this.disposed) return api.kill(this.ptyId)
+    // The pane may have been resized while the process was starting.
+    if (this.term.cols !== cols || this.term.rows !== rows) api.resize(this.ptyId, this.term.cols, this.term.rows)
+  }
+
+  private onKey(e: KeyboardEvent): boolean {
+    if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
+    // Ctrl+C copies only when text is selected; otherwise it interrupts as usual.
+    if (e.code === 'KeyC' && (e.shiftKey || this.term.hasSelection())) {
+      if (this.term.hasSelection()) api.writeClipboard(this.term.getSelection())
+      this.term.clearSelection()
+      e.preventDefault()
+      return false
+    }
+    if (e.code === 'KeyV') {
+      e.preventDefault()
+      void this.pasteClipboard()
+      return false
+    }
+    return true
+  }
+
+  async pasteClipboard(): Promise<void> {
+    const text = await api.readClipboard()
+    if (text && !this.dead) this.term.paste(text)
+  }
+
+  /** Paste a prompt and submit it. */
+  submit(text: string): void {
+    if (this.dead) return
+    this.term.paste(text)
+    // Agents treat an Enter arriving with the paste as a newline inside it.
+    setTimeout(() => {
+      if (!this.dead) api.write(this.ptyId, '\r')
+      this.ignoreUntil = 0
+    }, 200)
+  }
+
+  private receive(output: PaneOutput): void {
+    if (this.disposed) return
+    if (output instanceof ArrayBuffer) return this.print(new Uint8Array(output))
+    if ('exit' in output) return this.exited(output.exit)
+    // The agent quit and left a shell behind, which can't report its status.
+    this.agentQuit = true
+    this.reports = false
+    this.quietFor(SETTLE_MS)
+    actions.setStatus(this.paneId, 'quiet')
+  }
+
+  private print(data: Uint8Array): void {
+    this.term.write(data)
+    if (this.reports) return
+    const now = Date.now()
+    if (now < this.ignoreUntil) return
+    if (!this.workingSince) this.workingSince = now
+    if (useStore.getState().status[this.paneId] !== 'attention') actions.setStatus(this.paneId, 'working')
+    clearTimeout(this.quietTimer)
+    this.quietTimer = setTimeout(() => {
+      const worked = Date.now() - QUIET_MS - this.workingSince
+      this.workingSince = 0
+      if (worked >= MIN_WORK_MS) this.alert()
+      else if (useStore.getState().status[this.paneId] === 'working') actions.setStatus(this.paneId, 'quiet')
+    }, QUIET_MS)
+  }
+
+  report(event: AgentEvent): void {
+    if (event.sessionId) actions.setSession(this.paneId, event.sessionId)
+    if (event.type === 'working') actions.setStatus(this.paneId, 'working')
+    else if (event.type === 'idle') actions.setStatus(this.paneId, 'quiet')
+    else this.alert()
+  }
+
+  private quietFor(ms: number): void {
+    this.ignoreUntil = Math.max(this.ignoreUntil, Date.now() + ms)
+  }
+
+  /** Flag the pane unless you are already looking at it. */
+  private alert(): void {
+    if (this.dead) return
+    const state = useStore.getState()
+    const w = activeWorkspace(state)
+    if (document.hasFocus() && w?.focused === this.paneId) return actions.setStatus(this.paneId, 'quiet')
+    if (state.status[this.paneId] === 'attention') return
+    actions.setStatus(this.paneId, 'attention')
+    if (document.hasFocus()) return
+    const home = state.workspaces.find((x) => x.panes[this.paneId])
+    const pane = home?.panes[this.paneId]
+    if (!home || !pane || !agentFor(state, pane).command) return
+    api.notify(`${pane.title ?? agentFor(state, pane).name} is waiting`, home.name, this.paneId)
+  }
+
+  private exited(code: number): void {
+    this.term.writeln(`\r\n\x1b[90mProcess ended (${code}). Press Enter to start it again.\x1b[0m`)
+    this.markDead()
+  }
+
+  private markDead(): void {
+    this.dead = true
+    clearTimeout(this.quietTimer)
+    actions.setStatus(this.paneId, 'exited')
+  }
+
+  setFontSize(size: number): void {
+    this.term.options.fontSize = size
+    this.fitNow()
+  }
+
+  /** Browsers cap GPU contexts at about 16, so only visible panes hold one. */
+  setVisible(visible: boolean): void {
+    if (visible && !this.webgl) {
+      try {
+        const addon = new WebglAddon()
+        addon.onContextLoss(() => {
+          addon.dispose()
+          if (this.webgl === addon) this.webgl = null
+        })
+        this.term.loadAddon(addon)
+        this.webgl = addon
+      } catch {
+        this.webgl = null // xterm falls back to its DOM renderer.
+      }
+    } else if (!visible && this.webgl) {
+      this.webgl.dispose()
+      this.webgl = null
+    }
+  }
+
+  private fitNow(): void {
+    if (!this.disposed && this.host.clientWidth > 0 && this.host.clientHeight > 0) this.fit.fit()
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.observer.disconnect()
+    clearTimeout(this.fitTimer)
+    clearTimeout(this.quietTimer)
+    live.delete(this.ptyId)
+    api.kill(this.ptyId)
+    this.setVisible(false)
+    this.term.dispose()
+  }
+}

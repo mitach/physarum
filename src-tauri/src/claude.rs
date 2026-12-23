@@ -1,0 +1,81 @@
+use std::path::{Path, PathBuf};
+
+use crate::command::first_word;
+
+pub fn is_claude(command: &str) -> bool {
+    matches!(first_word(command).to_ascii_lowercase().as_str(), "claude" | "claude.exe" | "claude.cmd")
+}
+
+fn has_flag(command: &str, flags: &[&str]) -> bool {
+    command.split_whitespace().skip(1).any(|word| flags.contains(&word.split('=').next().unwrap_or(word)))
+}
+
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+fn config_dir() -> Option<PathBuf> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) if !dir.is_empty() => Some(dir.into()),
+        _ => Some(std::env::home_dir()?.join(".claude")),
+    }
+}
+
+fn has_transcript(config: &Path, session_id: &str) -> bool {
+    let name = format!("{session_id}.jsonl");
+    std::fs::read_dir(config.join("projects")).is_ok_and(|dirs| dirs.flatten().any(|d| d.path().join(&name).exists()))
+}
+
+/// Pin a Claude pane to its own conversation: the first launch creates it under a
+/// known id, later launches resume it. Claude only writes a transcript once a
+/// prompt is sent, so an unused session is created again rather than resumed.
+pub fn session_args(command: &str, session_id: Option<&str>) -> Vec<String> {
+    config_dir().map_or_else(Vec::new, |config| session_args_in(&config, command, session_id))
+}
+
+fn session_args_in(config: &Path, command: &str, session_id: Option<&str>) -> Vec<String> {
+    let Some(id) = session_id.filter(|id| is_uuid(id)) else { return vec![] };
+    if !is_claude(command) || has_flag(command, &["-r", "-c", "--resume", "--continue", "--session-id"]) {
+        return vec![];
+    }
+    let flag = if has_transcript(config, id) { "--resume" } else { "--session-id" };
+    vec![flag.into(), id.into()]
+}
+
+/// Load our hooks on top of the user's own settings, when they pass none themselves.
+pub fn hook_args(command: &str, settings: &Path) -> Vec<String> {
+    if !is_claude(command) || has_flag(command, &["--settings"]) {
+        return vec![];
+    }
+    vec!["--settings".into(), settings.to_string_lossy().into_owned()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0b8f1c1e-4a52-4c1c-9d0b-0f6b3a1f2c3d";
+
+    #[test]
+    fn creates_a_session_once_then_resumes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(session_args_in(dir.path(), "claude --model opus", Some(ID)), ["--session-id", ID]);
+        let project = dir.path().join("projects/demo");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join(format!("{ID}.jsonl")), "").unwrap();
+        assert_eq!(session_args_in(dir.path(), "claude", Some(ID)), ["--resume", ID]);
+    }
+
+    #[test]
+    fn leaves_other_commands_and_explicit_flags_alone() {
+        let dir = Path::new("nowhere");
+        for command in ["codex", "claude -c", "claude --resume abc", "claude --session-id=x", "claude-other", ""] {
+            assert!(session_args_in(dir, command, Some(ID)).is_empty(), "{command}");
+        }
+        assert!(session_args_in(dir, "claude", Some("x; rm -rf")).is_empty());
+        assert!(session_args_in(dir, "claude", None).is_empty());
+        assert!(hook_args("claude --settings mine.json", dir).is_empty());
+        assert_eq!(hook_args("claude", dir), ["--settings", "nowhere"]);
+    }
+}

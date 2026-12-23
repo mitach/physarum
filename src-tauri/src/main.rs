@@ -1,0 +1,197 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod claude;
+mod command;
+mod hooks;
+mod ptys;
+mod store;
+
+use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+use hooks::AgentHooks;
+use ptys::{Ptys, SpawnRequest, Spawned};
+use store::Store;
+
+/// None when the listener couldn't start. Panes still work without it.
+struct Hooks(Option<AgentHooks>);
+
+#[tauri::command]
+fn load_state(store: State<Store>) -> Option<Value> {
+    store.load()
+}
+
+#[tauri::command]
+fn save_state(store: State<Store>, state: Value) -> Result<(), String> {
+    store.save(&state).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pick_folder(window: WebviewWindow, current: Option<String>) -> Option<String> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_parent(&window);
+    if let Some(dir) = current.filter(|d| !d.is_empty()) {
+        dialog = dialog.set_directory(dir);
+    }
+    Some(dialog.pick_folder().await?.path().to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn pty_spawn(ptys: State<Ptys>, hooks: State<Hooks>, request: SpawnRequest, output: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
+    ptys.spawn(request, hooks.0.as_ref(), output)
+}
+
+// These run on the main thread, which keeps keystrokes in order. None of them block.
+#[tauri::command]
+fn pty_write(ptys: State<Ptys>, id: String, data: String) {
+    ptys.write(&id, data);
+}
+
+#[tauri::command]
+fn pty_resize(ptys: State<Ptys>, id: String, cols: u16, rows: u16) {
+    ptys.resize(&id, cols, rows);
+}
+
+#[tauri::command]
+fn pty_kill(ptys: State<Ptys>, id: String) {
+    ptys.kill(&id);
+}
+
+#[tauri::command]
+fn read_clipboard() -> String {
+    arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn write_clipboard(text: String) -> Result<(), String> {
+    arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Err("Only web links can be opened".into());
+    }
+    open::that_detached(url).map_err(|e| e.to_string())
+}
+
+/// Show a Windows notification. Clicking it brings the pane forward.
+#[tauri::command(async)]
+fn notify(app: AppHandle, title: String, body: String, pane: String) -> Result<(), String> {
+    use tauri_winrt_notification::Toast;
+    // Windows only shows notifications for ids that the installer registered.
+    let installed = std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists());
+    let id = if installed { app.config().identifier.clone() } else { Toast::POWERSHELL_APP_ID.to_string() };
+    Toast::new(&id)
+        .title(&title)
+        .text1(&body)
+        .on_activated(move |_| {
+            show_window(&app);
+            let _ = app.emit("notification:click", &pane);
+            Ok(())
+        })
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn main() {
+    // Tests use their own folder, and must be able to run beside the real app.
+    let test_dir = std::env::var_os("PHYSARUM_DATA_DIR").map(PathBuf::from);
+
+    let mut builder = tauri::Builder::default();
+    if test_dir.is_none() {
+        // Two instances would overwrite each other's saved state.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)));
+    }
+    builder
+        .manage(Ptys::default())
+        .invoke_handler(tauri::generate_handler![
+            load_state,
+            save_state,
+            pick_folder,
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_kill,
+            read_clipboard,
+            write_clipboard,
+            open_external,
+            notify,
+            quit
+        ])
+        .setup(move |app| {
+            let dir = match &test_dir {
+                Some(dir) => dir.clone(),
+                None => app.path().app_data_dir()?,
+            };
+            std::fs::create_dir_all(&dir)?;
+            app.manage(Store::new(&dir));
+
+            let handle = app.handle().clone();
+            let hooks = hooks::start(&dir, move |pane, event| {
+                let _ = handle.emit("agent:event", (pane, event));
+            });
+            if let Err(e) = &hooks {
+                eprintln!("Could not start the agent status listener: {e}");
+            }
+            app.manage(Hooks(hooks.ok()));
+
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Physarum")
+                .inner_size(1500.0, 920.0)
+                .min_inner_size(720.0, 480.0)
+                .center()
+                .decorations(false)
+                .background_color(tauri::window::Color(16, 18, 20, 255))
+                // Otherwise Windows file drops swallow dragging tabs and panes.
+                .disable_drag_drop_handler()
+                .on_navigation(|url| matches!(url.host_str(), Some("tauri.localhost" | "localhost")) || url.scheme() == "tauri");
+            if let Some(dir) = &test_dir {
+                window = window.data_directory(dir.join("webview"));
+            }
+            window.build()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Let the page save first; it then calls `quit`.
+                api.prevent_close();
+                let _ = window.emit("app:closing", ());
+                let app = window.app_handle().clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(1500));
+                    app.exit(0);
+                });
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("could not start Physarum")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                // Give consoles a moment to close so no agent outlives the window.
+                let ptys = app.state::<Ptys>();
+                ptys.kill_all();
+                let start = Instant::now();
+                while !ptys.is_empty() && start.elapsed() < Duration::from_secs(2) {
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
+}

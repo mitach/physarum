@@ -18,7 +18,7 @@ test('closing stops every process, reopening restores tabs and starts them lazil
   await until('five agents', () => box.agents().length === 5)
   await page.keyboard.press('Control+Equal')
   await app.close()
-  await until('all processes to stop', () => box.agents().every((a) => !alive(a.pid)))
+  await until('all processes to stop', () => box.agents().every((a) => !alive(a.id)))
   assert.equal(box.state().workspaces.length, 2)
   assert.equal(box.state().fontSize, 14)
 
@@ -34,7 +34,7 @@ test('closing stops every process, reopening restores tabs and starts them lazil
 })
 
 test('presets, palette and closing a tab', async () => {
-  const page = current.windows()[0]
+  const page = current.page
   await page.keyboard.press('Control+Shift+KeyT')
   await page.getByPlaceholder('Uses the folder name').fill('My crew')
   await page.getByRole('button', { name: 'Save preset' }).click()
@@ -47,5 +47,5 @@ test('presets, palette and closing a tab', async () => {
   await page.keyboard.press('Control+Shift+KeyQ')
   await page.keyboard.press('Enter')
   await until('tab to close', async () => (await page.getByRole('tab').count()) === 2)
-  await until('its processes to stop', () => box.agents().filter((a) => alive(a.pid)).length === 5)
+  await until('its processes to stop', () => box.agents().filter((a) => alive(a.id)).length === 5)
 })

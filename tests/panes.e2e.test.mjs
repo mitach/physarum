@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { alive, openTab, panes, sandbox, until } from './harness.mjs'
 
@@ -29,7 +31,7 @@ test('shortcuts open, add, close and move between panes and tabs', async () => {
   await until('the new agent', () => box.agents().length === 9)
   await page.keyboard.press('Control+Shift+KeyW')
   await until('four panes again', async () => (await panes(page).count()) === 4)
-  await until('its process to stop', () => box.agents().filter((a) => alive(a.pid)).length === 8)
+  await until('its process to stop', () => box.agents().filter((a) => alive(a.id)).length === 8)
 
   await page.keyboard.press('Control+Digit1')
   assert.equal(await panes(page).count(), 3)
@@ -51,8 +53,25 @@ test('typing reaches only the focused pane, broadcast reaches all', async () => 
   assert.equal(got('just one'), 1)
 })
 
+test('quitting an agent leaves a shell, and an ended pane starts again', async () => {
+  const running = () => box.agents().filter((a) => alive(a.id)).length
+  const before = running()
+  await page.keyboard.type('quit')
+  await page.keyboard.press('Enter')
+  await until('the agent to quit', () => running() === before - 1)
+  await page.waitForTimeout(1500)
+  await page.keyboard.type('Set-Content shell.txt ok')
+  await page.keyboard.press('Enter')
+  await until('the shell to run a command', () => existsSync(join(box.project, 'shell.txt')))
+  await page.keyboard.type('exit')
+  await page.keyboard.press('Enter')
+  await page.locator('.pane.focused.exited').waitFor()
+  await page.keyboard.press('Enter')
+  await until('a fresh agent', () => running() === before)
+})
+
 test('resizing, docking and maximizing keep processes alive', async () => {
-  const before = box.agents().filter((a) => alive(a.pid)).map((a) => a.pid)
+  const before = box.agents().filter((a) => alive(a.id)).map((a) => a.id)
   const first = panes(page).first()
   const width = async () => (await first.boundingBox()).width
   const original = await width()
@@ -77,7 +96,7 @@ test('resizing, docking and maximizing keep processes alive', async () => {
   await page.keyboard.press('Control+Shift+Enter')
   await page.keyboard.press('Control+Shift+KeyG')
   await until('even tiling', async () => Math.abs((await width()) - start) < 3)
-  assert.ok(before.every(alive), 'no process restarted')
+  assert.ok(before.every((id) => alive(id)), 'no process restarted')
 })
 
 test('an agent that finishes in another tab asks for attention', async () => {

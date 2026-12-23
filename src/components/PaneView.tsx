@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import type { Pane } from '../types'
+import { hint } from '../commands'
+import type { Edge } from '../layout'
+import { actions, agentFor, folderName, useStore, type Status } from '../store'
+import { TerminalSession } from '../terminals'
+import { Editable } from './Editable'
+
+const DRAG_TYPE = 'application/x-pane'
+const STATUS_TEXT: Record<Status, string> = { working: 'Working', quiet: 'Idle', attention: 'Waiting for you', exited: 'Ended' }
+
+function zoneAt(e: DragEvent<HTMLElement>): Edge | 'center' {
+  const r = e.currentTarget.getBoundingClientRect()
+  const x = (e.clientX - r.left) / r.width
+  const y = (e.clientY - r.top) / r.height
+  const distances: [Edge, number][] = [['left', x], ['right', 1 - x], ['top', y], ['bottom', 1 - y]]
+  const [edge, d] = distances.reduce((a, b) => (b[1] < a[1] ? b : a))
+  return d < 0.28 ? edge : 'center'
+}
+
+interface Props {
+  pane: Pane
+  generation: number
+  workspaceId: string
+  focused: boolean
+  visible: boolean
+  zoomed: boolean
+}
+
+export function PaneView({ pane, generation, workspaceId, focused, visible, zoomed }: Props) {
+  const host = useRef<HTMLDivElement>(null)
+  const session = useRef<TerminalSession | null>(null)
+  const agent = useStore((s) => agentFor(s, pane))
+  const status = useStore((s) => s.status[pane.id] ?? 'quiet')
+  const fontSize = useStore((s) => s.fontSize)
+  const [zone, setZone] = useState<Edge | 'center' | null>(null)
+
+  useEffect(() => {
+    const s = new TerminalSession(pane.id, generation, host.current!)
+    session.current = s
+    if (useStore.getState().workspaces.find((w) => w.id === workspaceId)?.focused === pane.id) s.term.focus()
+    return () => s.dispose()
+    // The slot is keyed by pane and generation, so this runs once per process.
+  }, [])
+  useEffect(() => session.current?.setVisible(visible), [visible])
+  useEffect(() => session.current?.setFontSize(fontSize), [fontSize])
+
+  const dragging = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE)
+  return (
+    <section
+      className={`pane ${focused ? 'focused' : ''} ${status}`}
+      style={{ '--agent': agent.color } as React.CSSProperties}
+      data-pane={pane.id}
+      onFocusCapture={() => actions.focus(pane.id)}
+      onMouseDown={() => actions.focus(pane.id)}
+      onDragOver={(e) => {
+        if (!dragging(e)) return
+        e.preventDefault()
+        setZone(zoneAt(e))
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setZone(null)}
+      onDrop={(e) => {
+        const from = e.dataTransfer.getData(DRAG_TYPE)
+        setZone(null)
+        if (from && from !== pane.id) actions.dropPane(workspaceId, from, pane.id, zoneAt(e))
+      }}
+    >
+      <header draggable={!zoomed} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, pane.id)}>
+        <span className={`dot ${status}`} title={STATUS_TEXT[status]} />
+        <Editable value={pane.title ?? agent.name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === agent.name ? '' : v)} />
+        <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
+        {status === 'attention' && <span className="flag">waiting</span>}
+        <span className="pane-tools">
+          <button className="icon" aria-label="Restart pane" title={`Restart${hint('restart')}`} onClick={() => actions.restartPane(pane.id)}>↻</button>
+          <button className="icon" aria-label={zoomed ? 'Restore pane' : 'Maximize pane'} title={`${zoomed ? 'Restore' : 'Maximize'}${hint('zoom')}`} onClick={() => actions.toggleZoom(pane.id)}>
+            {zoomed ? '❐' : '□'}
+          </button>
+          <button className="icon" aria-label="Close pane" title={`Close${hint('close-pane')}`} onClick={() => actions.closePane(pane.id)}>×</button>
+        </span>
+      </header>
+      <div className="term" ref={host} onContextMenu={() => void session.current?.pasteClipboard()} />
+      {zone && <div className={`dropzone ${zone}`} />}
+    </section>
+  )
+}

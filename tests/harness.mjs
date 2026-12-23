@@ -1,10 +1,55 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { _electron } from 'playwright-core'
+import { chromium } from 'playwright-core'
 
 const root = resolve(import.meta.dirname, '..')
+const exe = process.env.PHYSARUM_EXE ?? join(root, 'src-tauri/target/release/physarum.exe')
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { port } = server.address()
+  await new Promise((r) => server.close(r))
+  return port
+}
+
+/** Start the real app and attach to its WebView2 page. */
+export async function start(data, env = {}) {
+  const port = await freePort()
+  const child = spawn(exe, {
+    env: { ...process.env, ...env, PHYSARUM_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }
+  })
+  const exited = once(child, 'exit')
+
+  const browser = await until('the window', () => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null))
+  const page = await until('the page', () => browser.contexts()[0]?.pages()[0])
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.locator('.app').waitFor()
+  return {
+    page,
+    errors,
+    pid: child.pid,
+    app: {
+      page,
+      /** Close the way a person does, so saving on exit is covered too. */
+      async close() {
+        if (child.exitCode !== null) return
+        await page.getByLabel('Close window').dispatchEvent('click')
+        const done = await Promise.race([exited.then(() => true), sleep(8000)])
+        if (!done) {
+          child.kill()
+          throw new Error('The app did not close')
+        }
+      }
+    }
+  }
+}
 
 export async function until(what, check, timeout = 20000) {
   const end = Date.now() + timeout
@@ -17,7 +62,7 @@ export async function until(what, check, timeout = 20000) {
 }
 
 export function sandbox() {
-  const dir = mkdtempSync(join(tmpdir(), 'orchestrator-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'physarum-test-'))
   const data = join(dir, 'data')
   const logs = join(dir, 'logs')
   const project = join(dir, 'demo project')
@@ -36,30 +81,14 @@ export function sandbox() {
   return {
     project,
     data,
-    agents: () => readdirSync(logs).map((f) => ({ pid: parseInt(f), log: readFileSync(join(logs, f), 'utf8') })),
+    agents: () => readdirSync(logs).map((f) => ({ id: f.replace('.log', ''), log: readFileSync(join(logs, f), 'utf8') })),
     state: () => JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')),
-    async launch() {
-      const app = await _electron.launch({
-        args: [root],
-        env: { ...process.env, ORCHESTRATOR_DATA_DIR: data, FAKE_AGENT_LOGS: logs, ELECTRON_RUN_AS_NODE: undefined }
-      })
-      const page = await app.firstWindow()
-      const errors = []
-      page.on('pageerror', (e) => errors.push(e.message))
-      return { app, page, errors }
-    },
+    launch: () => start(data, { FAKE_AGENT_LOGS: logs }),
     clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 
-export const alive = (pid) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+export const alive = (id) => readdirSync('\\\\.\\pipe\\').includes(id)
 export const panes = (page) => page.locator('.workspace:not(.hidden) .pane')
 
 export async function openTab(page, project, extra = async () => {}) {
