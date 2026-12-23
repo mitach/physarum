@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AgentEvent, PaneOutput, SavedState, Shell, SpawnRequest, Worktree } from './types'
+import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
@@ -27,7 +27,8 @@ export const api = {
   createWorktree: (dir: string, label: string) =>
     invoke<{ path: string; cwd: string; branch: string }>('create_worktree', { dir, label }),
   listWorktrees: (dir: string) => invoke<Worktree[]>('list_worktrees', { dir }),
-  mergeWorktree: (dir: string, branch: string) => invoke<void>('merge_worktree', { dir, branch }),
+  /** Returns the conflict if there was one, in which case nothing was merged. */
+  mergeWorktree: (dir: string, branch: string) => invoke<Conflict | null>('merge_worktree', { dir, branch }),
   /** Unless `discard` is set, a worktree that still holds work is kept and returned. */
   removeWorktree: (dir: string, branch: string, discard: boolean) =>
     invoke<Worktree | null>('remove_worktree', { dir, branch, discard }),

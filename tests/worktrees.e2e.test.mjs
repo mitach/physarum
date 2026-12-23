@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { openTab, panes, sandbox, until } from './harness.mjs'
@@ -54,6 +54,27 @@ test('work is listed and merges into the project', async () => {
   await row('claude-1').getByRole('button', { name: 'Merge' }).click()
   await row('claude-1').getByText('Nothing new').waitFor()
   assert.ok(existsSync(join(box.project, 'one.txt')))
+  await page.keyboard.press('Escape')
+})
+
+test('the agent can be asked to resolve a conflict, then it merges', async () => {
+  await say(pane('claude-1'), 'commit clash.txt')
+  await until('the commit', () => git('ls-tree', '--name-only', 'physarum/claude-1').includes('clash.txt'))
+  writeFileSync(join(box.project, 'clash.txt'), 'my work')
+  git('add', '-A')
+  git('commit', '-qm', 'Mine')
+
+  await page.keyboard.press('Control+Shift+KeyM')
+  await row('claude-1').getByRole('button', { name: 'Merge' }).click()
+  await row('claude-1').getByText('It conflicts with main in clash.txt').waitFor()
+  assert.equal(readFileSync(join(box.project, 'clash.txt'), 'utf8'), 'my work')
+  await row('claude-1').getByRole('button', { name: 'Ask to resolve' }).click()
+  await until('the resolution', () => git('log', '--format=%s', '-1', 'physarum/claude-1') === 'Resolve conflicts')
+
+  await page.keyboard.press('Control+Shift+KeyM')
+  await row('claude-1').getByRole('button', { name: 'Merge' }).click()
+  await row('claude-1').getByText('Nothing new').waitFor()
+  assert.deepEqual(readFileSync(join(box.project, 'clash.txt'), 'utf8').split(/\r?\n/), ['agent work', 'my work'])
   await page.keyboard.press('Escape')
 })
 

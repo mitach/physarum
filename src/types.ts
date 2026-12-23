@@ -41,6 +41,13 @@ export interface Worktree {
   ahead: number
 }
 
+/** A merge that was undone because both sides changed the same lines. */
+export interface Conflict {
+  /** The branch or commit the worktree clashes with. */
+  target: string
+  files: string[]
+}
+
 export interface Workspace {
   id: string
   name: string

@@ -21,6 +21,16 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     execFileSync('git', ['commit', '-qm', `Add ${file}`])
     console.log('committed')
   }
+  const target = line.match(/^Merge (\S+) into your current branch/)?.[1]
+  if (target) {
+    try {
+      execFileSync('git', ['merge', target], { stdio: 'pipe' })
+    } catch {
+      const files = execFileSync('git', ['diff', '--name-only', '--diff-filter=U'], { encoding: 'utf8' }).trim().split('\n')
+      for (const f of files) writeFileSync(f, ['HEAD', 'MERGE_HEAD'].map((side) => execFileSync('git', ['show', `${side}:${f}`], { encoding: 'utf8' })).join('\n'))
+      execFileSync('git', ['commit', '-qam', 'Resolve conflicts'])
+    }
+  }
   if (line === 'quit') process.exit()
   if (line !== 'work') return
   let n = 0

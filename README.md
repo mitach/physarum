@@ -45,7 +45,8 @@ in its own copy of the project, in `<project>.worktrees/` beside it, on a branch
 changes or ignored files such as `node_modules` and `.env`.
 
 Ctrl+Shift+M lists them: merge an agent's commits into your branch, reopen one, or
-discard it. A conflicting merge is undone. Closing a pane removes its worktree only when
+discard it. A conflicting merge is undone, and "Ask to resolve" has the agent combine both
+sides in its own copy so you can merge again. Closing a pane removes its worktree only when
 there is nothing in it that your branch doesn't have.
 
 ## Terminals

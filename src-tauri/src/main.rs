@@ -110,7 +110,7 @@ fn list_worktrees(dir: String) -> Result<Vec<worktree::Worktree>, String> {
 }
 
 #[tauri::command(async)]
-fn merge_worktree(dir: String, branch: String) -> Result<(), String> {
+fn merge_worktree(dir: String, branch: String) -> Result<Option<worktree::Conflict>, String> {
     worktree::merge(Path::new(&dir), &branch)
 }
 

@@ -38,6 +38,13 @@ pub struct Worktree {
     ahead: usize,
 }
 
+#[derive(Debug, Serialize)]
+pub struct Conflict {
+    /// What the agent has to merge into its own branch to resolve this.
+    target: String,
+    files: Vec<String>,
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
@@ -134,8 +141,9 @@ pub fn list(dir: &Path) -> Result<Vec<Worktree>, String> {
         .collect()
 }
 
-/// Merge into the branch checked out in the project folder. A conflict undoes the merge.
-pub fn merge(dir: &Path, branch: &str) -> Result<(), String> {
+/// Merge into the branch checked out in the project folder. A conflict undoes the merge
+/// and is returned.
+pub fn merge(dir: &Path, branch: &str) -> Result<Option<Conflict>, String> {
     let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     let worktree = find(dir, branch)?.ok_or("That worktree no longer exists")?;
     if worktree.changed > 0 {
@@ -144,13 +152,18 @@ pub fn merge(dir: &Path, branch: &str) -> Result<(), String> {
     if !git(dir, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err("The project folder has uncommitted changes. Commit or stash them first.".into());
     }
-    git(dir, &["merge", "--no-edit", branch]).map(|_| ()).map_err(|error| {
-        let conflicts = git(dir, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
-        if git(dir, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_ok() {
-            let _ = git(dir, &["merge", "--abort"]);
-        }
-        if conflicts.is_empty() { error } else { format!("Nothing was merged. These files conflict: {}", conflicts.lines().collect::<Vec<_>>().join(", ")) }
-    })
+    let Err(error) = git(dir, &["merge", "--no-edit", branch]) else { return Ok(None) };
+    let conflicts = git(dir, &["diff", "--name-only", "--diff-filter=U", "-z"]).unwrap_or_default();
+    if git(dir, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_ok() {
+        git(dir, &["merge", "--abort"]).map_err(|e| format!("The merge failed and could not be undone. {e}"))?;
+    }
+    let files: Vec<String> = conflicts.split('\0').filter(|f| !f.is_empty()).map(String::from).collect();
+    if files.is_empty() {
+        return Err(error);
+    }
+    // The agent's folder has its own HEAD, so a detached one needs its commit id.
+    let target = git(dir, &["symbolic-ref", "--short", "--quiet", "HEAD"]).or_else(|_| git(dir, &["rev-parse", "HEAD"]))?;
+    Ok(Some(Conflict { target, files }))
 }
 
 /// Wait until no program is using a folder. Windows refuses to rename one that is in
@@ -245,7 +258,7 @@ mod tests {
         let kept = remove(&root, &made.branch, false).unwrap().unwrap();
         assert_eq!((kept.changed, kept.ahead), (0, 1));
 
-        merge(&root, &made.branch).unwrap();
+        assert!(merge(&root, &made.branch).unwrap().is_none());
         assert!(root.join("new.txt").exists());
         assert!(remove(&root, &made.branch, false).unwrap().is_none());
         assert!(!made.path.parent().unwrap().exists());
@@ -261,7 +274,8 @@ mod tests {
         commit(&made.path, "app/a.txt", "agent");
         commit(&root, "app/a.txt", "me");
         let head = git(&root, &["rev-parse", "HEAD"]).unwrap();
-        assert!(merge(&root, &made.branch).unwrap_err().contains("app/a.txt"));
+        let conflict = merge(&root, &made.branch).unwrap().unwrap();
+        assert_eq!((conflict.target.as_str(), conflict.files), ("main", vec!["app/a.txt".to_string()]));
         assert_eq!(git(&root, &["rev-parse", "HEAD"]).unwrap(), head);
         assert_eq!(fs::read_to_string(root.join("app/a.txt")).unwrap(), "me");
         assert!(git(&root, &["status", "--porcelain"]).unwrap().is_empty());
@@ -270,6 +284,24 @@ mod tests {
         assert!(merge(&root, &made.branch).unwrap_err().contains("project folder"));
         assert_eq!(fs::read_to_string(root.join("app/a.txt")).unwrap(), "unsaved");
         assert!(remove(&root, &made.branch, true).unwrap().is_none(), "discarding is possible");
+    }
+
+    #[test]
+    fn a_conflict_resolved_in_the_worktree_then_merges() {
+        let (_dir, root) = repo();
+        commit(&root, "app/é.txt", "1");
+        let made = create(&root, "Claude").unwrap();
+        commit(&made.path, "app/é.txt", "agent");
+        commit(&root, "app/é.txt", "me");
+        git(&root, &["checkout", "--detach"]).unwrap();
+        let conflict = merge(&root, &made.branch).unwrap().unwrap();
+        assert_eq!(conflict.files, ["app/é.txt"]);
+        assert_eq!(conflict.target, git(&root, &["rev-parse", "HEAD"]).unwrap());
+
+        assert!(git(&made.path, &["merge", &conflict.target]).is_err());
+        commit(&made.path, "app/é.txt", "me and agent");
+        assert!(merge(&root, &made.branch).unwrap().is_none());
+        assert_eq!(fs::read_to_string(root.join("app/é.txt")).unwrap(), "me and agent");
     }
 
     #[test]
