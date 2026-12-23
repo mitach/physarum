@@ -46,6 +46,7 @@ export function TabBar() {
             {waiting} waiting
           </button>
         )}
+        <button title={`Show or hide tasks${hint('board')}`} aria-pressed={state.board} onClick={actions.toggleBoard}>Tasks</button>
         <button title={`Send a prompt to several panes${hint('broadcast')}`} onClick={actions.toggleBroadcast}>Broadcast</button>
         <button title={`All commands${hint('palette')}`} onClick={() => actions.open('palette')}>Commands</button>
         <button title={`Agents and settings${hint('settings')}`} onClick={() => actions.open('settings')}>Settings</button>

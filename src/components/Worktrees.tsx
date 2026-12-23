@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { ask, COMMIT_PROMPT, resolvePrompt } from '../board'
 import { actions, activeWorkspace, agentFor, notify, shortBranch, useStore } from '../store'
 import { TerminalSession } from '../terminals'
 import type { Conflict, Worktree } from '../types'
@@ -11,10 +12,6 @@ function summary({ changed, ahead }: Worktree): string {
   const parts = [ahead && count(ahead, 'new commit'), changed && `${count(changed, 'file')} not committed`].filter(Boolean)
   return parts.length ? parts.join(', ') : 'Nothing new'
 }
-
-const resolvePrompt = (target: string) =>
-  `Merge ${target} into your current branch with git and resolve the conflicts so that the changes from both sides are kept. ` +
-  'Check that the result works, then commit the merge. If the two sides truly contradict each other, ask me which to keep.'
 
 export function Worktrees() {
   const state = useStore()
@@ -52,11 +49,6 @@ export function Worktrees() {
     setBusy(false)
     setDiscarding(null)
   }
-  const ask = (paneId: string, prompt: string, message: string) => {
-    TerminalSession.forPane(paneId)?.submit(prompt)
-    actions.reveal(paneId)
-    notify(message)
-  }
   const openPanes = (w: Worktree) =>
     state.workspaces.flatMap((x) => Object.values(x.panes)).filter((p) => p.worktree?.branch === w.branch && p.worktree.path === w.path)
 
@@ -88,7 +80,7 @@ export function Worktrees() {
             {w.changed > 0 && agent && (
               <button
                 disabled={busy}
-                onClick={() => ask(agent.id, 'Commit all of your work on this branch with a clear message.', 'Asked the agent to commit. Merge once it has finished.')}
+                onClick={() => ask(agent.id, COMMIT_PROMPT, 'Asked the agent to commit. Merge once it has finished.')}
               >
                 Ask to commit
               </button>
@@ -109,7 +101,7 @@ export function Worktrees() {
                 <button
                   className={discarding === w.branch ? 'danger' : ''}
                   disabled={busy}
-                  onClick={() => (empty || discarding === w.branch ? run(() => api.removeWorktree(cwd, w.branch, !empty)) : setDiscarding(w.branch))}
+                  onClick={() => (empty || discarding === w.branch ? run(async () => (await api.removeWorktree(cwd, w.branch, !empty)) ?? actions.forgetWorktree(w.path)) : setDiscarding(w.branch))}
                 >
                   {empty ? 'Remove' : discarding === w.branch ? 'Discard this work' : 'Discard...'}
                 </button>

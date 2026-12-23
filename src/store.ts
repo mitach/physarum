@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { api } from './api'
-import type { Agent, Pane, Preset, SavedState, Shell, Tree, Workspace, Worktree } from './types'
+import { follow, forgetWorktree, moveCard, retire, sameProject } from './cards'
+import type { Agent, AgentEvent, Card, Pane, Preset, SavedState, Shell, Stage, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -32,6 +33,12 @@ interface State extends SavedState {
   /** Tabs whose terminals are running. Restored tabs start when first opened. */
   started: Record<string, true>
   status: Record<string, Status>
+  /** The last thing each pane's agent reported, for those that do. */
+  activity: Record<string, AgentEvent['type']>
+  /** Tasks for panes that are about to start. */
+  prompts: Record<string, string>
+  /** The card open in the task dialog. None when writing a new one. */
+  editing: string | null
   /** Bumped to replace a pane's process with a fresh one. */
   generation: Record<string, number>
   confirmClose: string | null
@@ -49,6 +56,10 @@ export const useStore = create<State>()(() => ({
   recentDirs: [],
   fontSize: FONT.initial,
   shell: 'powershell',
+  cards: [],
+  board: false,
+  cardAgent: 'claude',
+  isolateCards: true,
   ready: false,
   shells: [],
   dialog: null,
@@ -56,6 +67,9 @@ export const useStore = create<State>()(() => ({
   zoomed: null,
   started: {},
   status: {},
+  activity: {},
+  prompts: {},
+  editing: null,
   generation: {},
   confirmClose: null,
   notice: null,
@@ -66,6 +80,7 @@ const get = useStore.getState
 const set = useStore.setState
 
 export const activeWorkspace = (s: State = get()) => s.workspaces.find((w) => w.id === s.activeId)
+export const paneOf = (s: State, paneId: string) => s.workspaces.find((w) => w.panes[paneId])?.panes[paneId]
 export const agentFor = (s: State, pane: Pane): Agent =>
   s.agents.find((a) => a.id === pane.agentId) ?? { id: pane.agentId, name: 'Shell', command: '', color: '#8b9bb4' }
 
@@ -134,8 +149,36 @@ async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<void> {
     // On an error the worktree is still there, so it counts as kept.
     const left = await api.removeWorktree(cwd, branch, false).catch(() => true)
     if (left) kept.push(shortBranch(branch))
+    else actions.forgetWorktree(path)
   }
   if (kept.length) notify(`Kept ${kept.join(', ')}, which still ${kept.length === 1 ? 'has' : 'have'} work in ${kept.length === 1 ? 'it' : 'them'}. Find it under Worktrees.`)
+}
+
+/** Tabs with the given panes, named after `base` and numbered when that is taken. */
+function newTabs(s: State, cwd: string, base: string, rows: Pane[][], isolate?: boolean): Partial<State> {
+  const taken = new Set(s.workspaces.map((w) => w.name))
+  const created = rows.map((panes): Workspace => {
+    let label = base
+    for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
+    taken.add(label)
+    return {
+      id: uid(),
+      name: label,
+      cwd,
+      tree: grid(panes.map((p) => p.id)),
+      panes: Object.fromEntries(panes.map((p) => [p.id, p])),
+      focused: panes[0].id,
+      isolate
+    }
+  })
+  return {
+    workspaces: [...s.workspaces, ...created],
+    activeId: created[0].id,
+    started: { ...s.started, ...Object.fromEntries(created.map((w) => [w.id, true as const])) },
+    recentDirs: [cwd, ...s.recentDirs.filter((d) => d !== cwd)].slice(0, 8),
+    dialog: null,
+    zoomed: null
+  }
 }
 
 function hasRoom(w: Workspace): boolean {
@@ -148,8 +191,7 @@ export const actions = {
   /** Open `tabs` tabs, each tiling the requested number of every agent. */
   async launch({ name, cwd, tabs, counts, isolate }: Omit<Preset, 'id'>): Promise<void> {
     if (get().busy) return
-    let s = get()
-    const kinds = paneKinds(s).flatMap(({ key }) => Array<string>(counts[key] ?? 0).fill(key)).slice(0, MAX_PANES)
+    const kinds = paneKinds(get()).flatMap(({ key }) => Array<string>(counts[key] ?? 0).fill(key)).slice(0, MAX_PANES)
     if (!kinds.length) return
     const rows: Pane[][] = []
     if (isolate) set({ busy: 'Creating worktrees...' })
@@ -165,31 +207,7 @@ export const actions = {
     } finally {
       set({ busy: null })
     }
-    s = get()
-    const base = name.trim() || folderName(cwd)
-    const taken = new Set(s.workspaces.map((w) => w.name))
-    const created = rows.map((panes): Workspace => {
-      let label = base
-      for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
-      taken.add(label)
-      return {
-        id: uid(),
-        name: label,
-        cwd,
-        tree: grid(panes.map((p) => p.id)),
-        panes: Object.fromEntries(panes.map((p) => [p.id, p])),
-        focused: panes[0].id,
-        isolate
-      }
-    })
-    set({
-      workspaces: [...s.workspaces, ...created],
-      activeId: created[0].id,
-      started: { ...s.started, ...Object.fromEntries(created.map((w) => [w.id, true as const])) },
-      recentDirs: [cwd, ...s.recentDirs.filter((d) => d !== cwd)].slice(0, 8),
-      dialog: null,
-      zoomed: null
-    })
+    set((s) => newTabs(s, cwd, name.trim() || folderName(cwd), rows, isolate))
   },
 
   /** New tab in the current folder, or the launcher when there isn't one yet. */
@@ -231,6 +249,56 @@ export const actions = {
     set({ zoomed: null })
   },
 
+  /** Open a pane in one of its project's tabs, or in a new tab when those are full. */
+  openPane(cwd: string, pane: Pane): void {
+    const s = get()
+    if (paneOf(s, pane.id)) return actions.reveal(pane.id)
+    const active = activeWorkspace(s)
+    const w = [...(active ? [active] : []), ...s.workspaces].find((w) => sameProject(w.cwd, cwd) && ids(w.tree).length < MAX_PANES)
+    if (!w) return set(newTabs(s, cwd, folderName(cwd), [[pane]]))
+    if (w.id !== s.activeId) actions.activate(w.id)
+    actions.placePane(w.id, pane)
+    set({ dialog: null })
+  },
+
+  /** Open a new agent that begins with a card's task. */
+  async openForCard(card: Card, agentId: string, isolate: boolean): Promise<void> {
+    if (get().busy) return
+    set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
+    try {
+      const pane = await preparePane(agentId, card.cwd, isolate)
+      set((s) => ({ prompts: { ...s.prompts, [pane.id]: card.text } }))
+      actions.patchCard(card.id, { stage: 'working', pane, started: Date.now(), unsent: undefined })
+      actions.openPane(card.cwd, pane)
+    } catch (e) {
+      notify(`Could not create a worktree. ${e}`)
+    } finally {
+      set({ busy: null })
+    }
+  },
+  /** The task a starting pane should begin with. Restarting the pane won't repeat it. */
+  takePrompt(paneId: string): string | undefined {
+    const prompt = get().prompts[paneId]
+    if (prompt !== undefined) set((s) => ({ prompts: omit(s.prompts, [paneId]) }))
+    return prompt
+  },
+
+  addCards(cwd: string, texts: string[]): string[] {
+    const cards = texts.map((text): Card => ({ id: uid(), text, cwd, stage: 'todo', created: Date.now() }))
+    set((s) => ({ cards: [...s.cards, ...cards] }))
+    return cards.map((c) => c.id)
+  },
+  patchCard: (id: string, change: Partial<Card>) => set((s) => ({ cards: s.cards.map((c) => (c.id === id ? { ...c, ...change } : c)) })),
+  deleteCards: (gone: string[]) => set((s) => ({ cards: s.cards.filter((c) => !gone.includes(c.id)) })),
+  moveCard: (id: string, stage: Stage, before?: string) => set((s) => ({ cards: moveCard(s.cards, id, stage, before) })),
+  followCard(paneId: string, event: AgentEvent['type']): void {
+    const cards = follow(get().cards, paneId, event)
+    if (cards !== get().cards) set({ cards })
+  },
+  forgetWorktree: (path: string) => set((s) => ({ cards: forgetWorktree(s.cards, path) })),
+  editCard: (id: string) => set({ dialog: 'task', editing: id }),
+  toggleBoard: () => set((s) => ({ board: !s.board })),
+
   /** Put an agent back to work in a worktree whose pane was closed. */
   openWorktree({ path, branch }: Worktree): void {
     const w = activeWorkspace()
@@ -264,7 +332,9 @@ export const actions = {
       focused: w.focused === paneId ? next : w.focused
     }))
     set((s) => ({
+      cards: retire(s.cards, [w.panes[paneId]]),
       status: omit(s.status, [paneId]),
+      activity: omit(s.activity, [paneId]),
       generation: omit(s.generation, [paneId]),
       zoomed: s.zoomed === paneId ? null : s.zoomed
     }))
@@ -293,7 +363,9 @@ export const actions = {
         confirmClose: null,
         zoomed: null,
         started: { ...omit(s.started, [id]), ...(next ? { [next]: true as const } : {}) },
+        cards: retire(s.cards, Object.values(s.workspaces[i].panes)),
         status: omit(s.status, gone),
+        activity: omit(s.activity, gone),
         generation: omit(s.generation, gone)
       }
     })
@@ -389,8 +461,10 @@ export const actions = {
   restartPane(paneId: string): void {
     set((s) => ({
       generation: { ...s.generation, [paneId]: (s.generation[paneId] ?? 0) + 1 },
-      status: { ...s.status, [paneId]: 'quiet' }
+      status: { ...s.status, [paneId]: 'quiet' },
+      activity: omit(s.activity, [paneId])
     }))
+    actions.followCard(paneId, 'idle')
   },
 
   /** Follow the conversation when /clear or /resume switches a pane to another one. */
@@ -404,11 +478,19 @@ export const actions = {
   setStatus(paneId: string, status: Status): void {
     if (get().status[paneId] !== status) set((s) => ({ status: { ...s.status, [paneId]: status } }))
   },
+  setActivity(paneId: string, type: AgentEvent['type']): void {
+    if (get().activity[paneId] !== type) set((s) => ({ activity: { ...s.activity, [paneId]: type } }))
+    actions.followCard(paneId, type)
+  },
   clearAttention(paneId: string): void {
     if (get().status[paneId] === 'attention') actions.setStatus(paneId, 'quiet')
   },
 
-  open: (dialog: Dialog) => set((s) => ({ dialog: s.dialog === dialog ? null : dialog })),
+  open(dialog: Dialog): void {
+    // A task needs a project to belong to.
+    if (dialog === 'task' && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
+    set((s) => ({ dialog: s.dialog === dialog ? null : dialog, editing: null }))
+  },
   toggleBroadcast: () => set((s) => ({ broadcast: !s.broadcast })),
   zoomFont: (step: number) =>
     set((s) => ({ fontSize: step ? Math.min(FONT.max, Math.max(FONT.min, s.fontSize + step)) : FONT.initial })),
@@ -426,13 +508,19 @@ const snapshot = (s: State): SavedState => ({
   activeId: s.activeId,
   recentDirs: s.recentDirs,
   fontSize: s.fontSize,
-  shell: s.shell
+  shell: s.shell,
+  cards: s.cards,
+  board: s.board,
+  cardAgent: s.cardAgent,
+  isolateCards: s.isolateCards
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
 export async function hydrate(): Promise<void> {
   const [saved, shells] = await Promise.all([api.loadState(), api.listShells()])
-  if (saved) set({ ...saved, started: saved.activeId ? { [saved.activeId]: true } : {} })
+  // Agents stop with the app, so nothing is being worked on yet.
+  const cards = (saved?.cards ?? []).map((c): Card => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c))
+  if (saved) set({ ...saved, cards, started: saved.activeId ? { [saved.activeId]: true } : {} })
   set({ ready: true, shells })
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]

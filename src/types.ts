@@ -48,6 +48,25 @@ export interface Conflict {
   files: string[]
 }
 
+export type Stage = 'todo' | 'working' | 'waiting' | 'review' | 'done'
+
+/** A task on a project's board. */
+export interface Card {
+  id: string
+  /** What the agent is told. The first line is the title. */
+  text: string
+  /** The project folder. */
+  cwd: string
+  stage: Stage
+  created: number
+  /** When an agent was last given the task. */
+  started?: number
+  /** The agent's pane as last seen, kept after it closes so it can be reopened. */
+  pane?: Pane
+  /** The agent is open but couldn't be started with the task. */
+  unsent?: boolean
+}
+
 export interface Workspace {
   id: string
   name: string
@@ -79,6 +98,13 @@ export interface SavedState {
   fontSize: number
   /** Default shell, also opened when an agent quits. */
   shell: string
+  cards: Card[]
+  /** Whether the board is showing. */
+  board: boolean
+  /** The agent that new tasks start with. */
+  cardAgent: string
+  /** Started tasks each get a git worktree. */
+  isolateCards: boolean
 }
 
 export interface SpawnRequest {
@@ -86,6 +112,8 @@ export interface SpawnRequest {
   cwd: string
   command: string
   sessionId?: string
+  /** A task for the agent to begin with. */
+  prompt?: string
   shell: string
   cols: number
   rows: number

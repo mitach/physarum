@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -66,13 +66,17 @@ export function sandbox() {
   const data = join(dir, 'data')
   const logs = join(dir, 'logs')
   const project = join(dir, 'demo project')
-  for (const d of [data, logs, project]) mkdirSync(d)
+  const bin = join(dir, 'bin')
+  for (const d of [data, logs, project, bin]) mkdirSync(d)
+  // Installed the way npm does it, so the app starts it as it would the real one.
+  copyFileSync(join(root, 'tests/fake-agent.mjs'), join(bin, 'agent.mjs'))
+  writeFileSync(join(bin, 'codex.cmd'), '@ECHO off\r\nSET "_prog=node"\r\n"%_prog%"  "%dp0%\\agent.mjs" %*\r\n')
   const command = `node "${join(root, 'tests/fake-agent.mjs')}"`
   const seed = {
     version: 1,
     agents: [
       { id: 'claude', name: 'Claude', command, color: '#e08a63' },
-      { id: 'codex', name: 'Codex', command, color: '#63b3a4' },
+      { id: 'codex', name: 'Codex', command: `"${join(bin, 'codex.cmd')}"`, color: '#63b3a4' },
       { id: 'shell', name: 'Shell', command: '', color: '#8b9bb4' }
     ],
     presets: [], workspaces: [], activeId: null, recentDirs: [], fontSize: 13

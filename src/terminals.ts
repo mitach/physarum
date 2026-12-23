@@ -3,6 +3,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
 import { api } from './api'
+import { currentCard } from './cards'
 import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
 import type { AgentEvent, PaneOutput } from './types'
 
@@ -120,13 +121,16 @@ export class TerminalSession {
     if (!pane) return
     this.quietFor(SETTLE_MS)
     const { cols, rows } = this.term
+    const prompt = actions.takePrompt(this.paneId)
+    let sent = false
     try {
-      const { reports } = await api.spawn(
+      const { reports, prompted } = await api.spawn(
         {
           id: this.ptyId,
           cwd: pane.cwd,
           command: agentFor(state, pane).command,
           sessionId: pane.sessionId,
+          prompt,
           shell: pane.shell ?? state.shell,
           cols,
           rows
@@ -134,10 +138,15 @@ export class TerminalSession {
         (output) => this.receive(output)
       )
       this.reports = reports && !this.agentQuit
+      sent = prompted
+      if (sent) this.expectWork()
     } catch (e) {
       if (this.disposed) return
       this.term.writeln(`\x1b[31m${e}\x1b[0m`)
       return this.markDead()
+    } finally {
+      const card = prompt !== undefined && !sent && currentCard(useStore.getState().cards, this.paneId)
+      if (card) actions.patchCard(card.id, { stage: 'waiting', unsent: true })
     }
     if (this.disposed) return api.kill(this.ptyId)
     // The pane may have been resized while the process was starting.
@@ -173,8 +182,14 @@ export class TerminalSession {
     // Agents treat an Enter arriving with the paste as a newline inside it.
     setTimeout(() => {
       if (!this.dead) api.write(this.ptyId, '\r')
-      this.ignoreUntil = 0
+      this.expectWork()
     }, 200)
+  }
+
+  /** The agent was just given something to do, so even brief output is work. */
+  private expectWork(): void {
+    this.ignoreUntil = 0
+    if (!this.reports && !this.dead) this.sawOutput()
   }
 
   private receive(output: PaneOutput): void {
@@ -186,19 +201,27 @@ export class TerminalSession {
     this.reports = false
     this.quietFor(SETTLE_MS)
     actions.setStatus(this.paneId, 'quiet')
+    actions.setActivity(this.paneId, 'idle')
   }
 
   private print(data: Uint8Array): void {
     this.term.write(data)
-    if (this.reports) return
+    if (!this.reports) this.sawOutput()
+  }
+
+  /** Agents that don't report count as working while they print, and as done after a pause. */
+  private sawOutput(): void {
     const now = Date.now()
     if (now < this.ignoreUntil) return
     if (!this.workingSince) this.workingSince = now
+    if (now - this.workingSince >= MIN_WORK_MS) actions.followCard(this.paneId, 'working')
     if (useStore.getState().status[this.paneId] !== 'attention') actions.setStatus(this.paneId, 'working')
     clearTimeout(this.quietTimer)
     this.quietTimer = setTimeout(() => {
       const worked = Date.now() - QUIET_MS - this.workingSince
       this.workingSince = 0
+      const card = currentCard(useStore.getState().cards, this.paneId)
+      if (this.hasAgent && card?.stage === 'working') actions.followCard(this.paneId, 'done')
       if (worked >= MIN_WORK_MS) this.alert()
       else if (useStore.getState().status[this.paneId] === 'working') actions.setStatus(this.paneId, 'quiet')
     }, QUIET_MS)
@@ -206,6 +229,7 @@ export class TerminalSession {
 
   report(event: AgentEvent): void {
     if (event.sessionId) actions.setSession(this.paneId, event.sessionId)
+    actions.setActivity(this.paneId, event.type)
     if (event.type === 'working') actions.setStatus(this.paneId, 'working')
     else if (event.type === 'idle') actions.setStatus(this.paneId, 'quiet')
     else this.alert()
@@ -239,6 +263,7 @@ export class TerminalSession {
     this.dead = true
     clearTimeout(this.quietTimer)
     actions.setStatus(this.paneId, 'exited')
+    actions.setActivity(this.paneId, 'idle')
   }
 
   setFontSize(size: number): void {

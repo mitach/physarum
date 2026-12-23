@@ -10,8 +10,8 @@ export const api = {
   listShells: () => invoke<Shell[]>('list_shells'),
   pickFolder: (current?: string) => invoke<string | null>('pick_folder', { current }),
 
-  /** `reports` is true when the agent sends AgentEvents itself. */
-  spawn(request: SpawnRequest, onOutput: (output: PaneOutput) => void): Promise<{ reports: boolean }> {
+  /** `reports`: the agent sends AgentEvents itself. `prompted`: it was given the request's prompt. */
+  spawn(request: SpawnRequest, onOutput: (output: PaneOutput) => void): Promise<{ reports: boolean; prompted: boolean }> {
     const output = new Channel<PaneOutput>()
     output.onmessage = onOutput
     return invoke('pty_spawn', { request, output })

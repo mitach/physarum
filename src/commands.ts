@@ -47,6 +47,8 @@ export const COMMANDS: Command[] = [
     run: () => actions.activateIndex(i)
   })),
   { id: 'close-tab', group: 'Tabs', title: 'Close tab', keys: 'Ctrl+Shift+KeyQ', run: () => { const w = activeWorkspace(); if (w) actions.requestCloseWorkspace(w.id) } },
+  { id: 'task', group: 'Agents', title: 'New task', keys: 'Ctrl+Shift+KeyK', run: () => actions.open('task') },
+  { id: 'board', group: 'Agents', title: 'Show or hide tasks', keys: 'Ctrl+Shift+KeyL', run: () => actions.toggleBoard() },
   { id: 'broadcast', group: 'Agents', title: 'Send a prompt to several panes', keys: 'Ctrl+Shift+KeyB', run: () => actions.toggleBroadcast() },
   { id: 'worktrees', group: 'Agents', title: 'Worktrees: review and merge', keys: 'Ctrl+Shift+KeyM', run: () => actions.open('worktrees') },
   { id: 'attention', group: 'Agents', title: 'Go to the next waiting agent', keys: 'Ctrl+Shift+KeyN', run: () => actions.focusAttention() },

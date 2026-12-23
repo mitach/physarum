@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
+import { Board } from './components/Board'
 import { Broadcast } from './components/Broadcast'
 import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
 import { Launcher } from './components/Launcher'
 import { Palette } from './components/Palette'
 import { TabBar } from './components/TabBar'
 import { Worktrees } from './components/Worktrees'
+import { TaskDialog } from './components/TaskDialog'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
 import { activeWorkspace, useStore } from './store'
@@ -12,7 +14,9 @@ import { TerminalSession } from './terminals'
 
 export function App() {
   const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy } = useStore()
-  const focused = activeWorkspace(useStore())?.focused
+  const board = useStore((s) => s.board)
+  const active = activeWorkspace(useStore())
+  const focused = active?.focused
   const modal = dialog !== null || confirmClose !== null
 
   useEffect(() => {
@@ -60,7 +64,7 @@ export function App() {
       requestAnimationFrame(() => {
         const s = useStore.getState()
         const at = document.activeElement
-        if (s.dialog || s.confirmClose || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) return
+        if (s.dialog || s.confirmClose || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
         const pane = activeWorkspace(s)?.focused
         if (pane) TerminalSession.forPane(pane)?.term.focus()
       })
@@ -73,15 +77,19 @@ export function App() {
   return (
     <div className="app">
       <TabBar />
-      <main className="stage">
-        {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId} />)}
-        {!workspaces.length && dialog !== 'launcher' && <Launcher inline />}
-      </main>
+      <div className="middle">
+        <main className="stage">
+          {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId} />)}
+          {!workspaces.length && dialog !== 'launcher' && <Launcher inline />}
+        </main>
+        {board && active && <Board key={active.cwd} cwd={active.cwd} />}
+      </div>
       {broadcast && workspaces.length > 0 && <Broadcast />}
       {dialog === 'launcher' && <Launcher />}
       {dialog === 'palette' && <Palette />}
       {dialog === 'settings' && <Settings />}
       {dialog === 'worktrees' && <Worktrees />}
+      {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}
       {(busy || notice) && <div className="notice" role="status">{busy ?? notice}</div>}

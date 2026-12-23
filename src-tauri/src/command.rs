@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use portable_pty::CommandBuilder;
 
@@ -46,7 +46,45 @@ fn powershell_quote(arg: &str) -> String {
 }
 
 pub fn plan(command: &str, extra: &[String]) -> Launch {
-    plan_with(command, extra, |program| which::which(program).ok())
+    plan_with(command, extra, find)
+}
+
+fn find(program: &str) -> Option<PathBuf> {
+    which::which(program).ok()
+}
+
+/// Launch an agent with its first task as an argument. Typing it in instead could
+/// answer a question the agent asks at startup, such as whether to trust the folder.
+/// None when the agent isn't known to take one, or it can't be passed on unchanged.
+pub fn plan_with_prompt(command: &str, extra: &[String], prompt: &str) -> Option<Launch> {
+    prompted(command, extra, prompt, find)
+}
+
+fn prompted(command: &str, extra: &[String], prompt: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<Launch> {
+    let words = split(command.trim())?;
+    let program = Path::new(&words[0]).file_stem()?.to_str()?.to_ascii_lowercase();
+    if !matches!(program.as_str(), "claude" | "codex") || prompt.contains('\0') {
+        return None;
+    }
+    // Without the separator, a task starting with a dash would be read as an option.
+    let extra = [extra, &["--".into(), prompt.into()]].concat();
+    Some(plan_with(command, &extra, find)).filter(|launch| matches!(launch, Launch::Direct(_)))
+}
+
+/// The Node program and script behind a command npm installed. Running them directly
+/// avoids cmd, whose quoting rules make arguments with spaces or symbols unsafe.
+fn npm_script(shim: &Path, find: impl Fn(&str) -> Option<PathBuf>) -> Option<[String; 2]> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let line = text.lines().find(|l| l.contains("\"%_prog%\"") && l.trim_end().ends_with("%*"))?;
+    let (_, rest) = line.split_once("\"%_prog%\"")?;
+    let script = rest.trim_end().strip_suffix("%*")?.trim().strip_prefix("\"%dp0%\\")?.strip_suffix('"')?;
+    if script.contains(['"', '%']) || !script.ends_with("js") {
+        return None;
+    }
+    let dir = shim.parent()?;
+    let script = Some(dir.join(script)).filter(|s| s.is_file())?;
+    let node = Some(dir.join("node.exe")).filter(|n| n.is_file()).or_else(|| find("node"))?;
+    (node.extension()? == "exe").then(|| [node, script].map(|p| p.to_string_lossy().into_owned()))
 }
 
 fn plan_with(command: &str, extra: &[String], find: impl Fn(&str) -> Option<PathBuf>) -> Launch {
@@ -61,12 +99,17 @@ fn plan_with(command: &str, extra: &[String], find: impl Fn(&str) -> Option<Path
         words.extend_from_slice(extra);
         match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
             Some("exe") => return Launch::Direct(words),
-            // npm installs agents as batch files. cmd's quoting rules make arguments
-            // with spaces or symbols unsafe, so leave those to PowerShell.
-            Some("cmd" | "bat") if words.iter().all(|w| !w.contains([' ', '"', '%', '&', '|', '<', '>', '^'])) => {
-                let mut args = vec!["cmd.exe".to_string(), "/d".into(), "/c".into()];
-                args.append(&mut words);
-                return Launch::Direct(args);
+            Some("cmd" | "bat") => {
+                if let Some(node) = npm_script(&path, find) {
+                    words.splice(..1, node);
+                    return Launch::Direct(words);
+                }
+                // PowerShell quotes what cmd can't take safely.
+                if words.iter().all(|w| !w.contains([' ', '"', '%', '&', '|', '<', '>', '^', '\n', '\r'])) {
+                    let mut args = vec!["cmd.exe".to_string(), "/d".into(), "/c".into()];
+                    args.append(&mut words);
+                    return Launch::Direct(args);
+                }
             }
             _ => {}
         }
@@ -128,5 +171,28 @@ mod tests {
             assert_eq!(plan(command, &[]), shell(command));
         }
         assert_eq!(plan("claude; ls", &["it's"]), shell("claude; ls 'it''s'"));
+    }
+
+    #[test]
+    fn npm_commands_run_without_cmd() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("codex.cmd");
+        std::fs::write(dir.path().join("codex.js"), "").unwrap();
+        std::fs::write(&shim, "@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\codex.js\" %*\r\n").unwrap();
+        let find = |program: &str| Some(if program == "node" { r"C:\node\node.exe".into() } else { shim.clone() });
+        let script = dir.path().join("codex.js").to_string_lossy().into_owned();
+        let task = "fix \"it\" & 100% <now>\nplease";
+        assert_eq!(prompted("codex -m x", &[], task, find), Some(direct(&[r"C:\node\node.exe", &script, "-m", "x", "--", task])));
+        std::fs::write(&shim, "@echo off\r\nsomething else %*\r\n").unwrap();
+        assert_eq!(prompted("codex", &[], task, find), None, "an unknown batch file can't be trusted with it");
+    }
+
+    #[test]
+    fn tasks_are_only_passed_to_agents_that_take_them() {
+        let find = |program: &str| Some(PathBuf::from(format!(r"C:\bin\{program}.exe")));
+        assert_eq!(prompted("claude", &["--settings".into()], "-v; rm", find), Some(direct(&[r"C:\bin\claude.exe", "--settings", "--", "-v; rm"])));
+        for command in ["", "aider", "claude | tee log", "claude $env:X"] {
+            assert_eq!(prompted(command, &[], "task", find), None, "{command}");
+        }
     }
 }

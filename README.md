@@ -29,6 +29,8 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | Ctrl+Shift+R / W | Restart / close the pane |
 | Ctrl+Tab, Ctrl+1-9 | Switch tabs |
 | Ctrl+Shift+Q | Close the tab |
+| Ctrl+Shift+K | Write a new task |
+| Ctrl+Shift+L | Show or hide the task board |
 | Ctrl+Shift+B | Send one prompt to several panes |
 | Ctrl+Shift+N | Go to the next waiting agent |
 | Ctrl+Shift+P | Command palette |
@@ -48,6 +50,17 @@ Ctrl+Shift+M lists them: merge an agent's commits into your branch, reopen one, 
 discard it. A conflicting merge is undone, and "Ask to resolve" has the agent combine both
 sides in its own copy so you can merge again. Closing a pane removes its worktree only when
 there is nothing in it that your branch doesn't have.
+
+## Tasks
+
+Ctrl+Shift+L shows the project's task board beside its terminals, and Ctrl+Shift+K adds a
+task from anywhere. Press Start to open a new agent for a task, or drag its card onto an
+agent that is already running. Cards then move by themselves: Working, Needs you, and
+Review, where you can merge the agent's worktree. Click a card to go to its terminal.
+
+Claude reports exactly what it is doing. For other agents Physarum goes by pauses in their
+output. Claude and Codex start with the task; any other agent opens first and gets it when
+you press "Send task".
 
 ## Terminals
 

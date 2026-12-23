@@ -14,6 +14,10 @@ createServer().listen(`\\\\.\\pipe\\${id}`, () => appendFileSync(log, `started\n
 console.log(`fake agent ${process.pid}`)
 createInterface({ input: process.stdin }).on('line', (line) => {
   appendFileSync(log, `got:${line}\n`)
+  handle(line)
+})
+
+function handle(line) {
   const [verb, file] = line.split(' ')
   if (verb === 'write' || verb === 'commit') writeFileSync(file, 'agent work')
   if (verb === 'commit') {
@@ -38,4 +42,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     console.log(`step ${++n}`)
     if (n >= 25) clearInterval(t)
   }, 200)
-})
+}
+
+// Claude and Codex take their first task as an argument.
+const task = process.argv.indexOf('--')
+if (task > 0) {
+  appendFileSync(log, `task:${JSON.stringify(process.argv[task + 1])}\n`)
+  handle(process.argv[task + 1].split('\n')[0])
+}

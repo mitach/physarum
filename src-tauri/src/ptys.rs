@@ -10,7 +10,7 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::command::{Launch, plan};
+use crate::command::{Launch, plan, plan_with_prompt};
 use crate::claude;
 use crate::hooks::AgentHooks;
 use crate::shells::{self, Shell};
@@ -40,6 +40,8 @@ pub struct SpawnRequest {
     cwd: String,
     command: String,
     session_id: Option<String>,
+    /// A task for the agent to begin with.
+    prompt: Option<String>,
     /// Opened when there is no command, and after an agent quits.
     shell: String,
     cols: u16,
@@ -50,6 +52,8 @@ pub struct SpawnRequest {
 pub struct Spawned {
     /// The agent sends its own status through hooks.
     reports: bool,
+    /// The agent was given the task from the request.
+    prompted: bool,
 }
 
 enum Output {
@@ -97,7 +101,9 @@ impl Ptys {
             builder
         };
         let shell = shells::find(shells, &req.shell);
-        let launch = plan(command, &extra);
+        let with_prompt = req.prompt.as_deref().and_then(|prompt| plan_with_prompt(command, &extra, prompt));
+        let prompted = with_prompt.is_some();
+        let launch = with_prompt.unwrap_or_else(|| plan(command, &extra));
         let mut first = prepare(launch.builder(&shell));
         if let Some(hooks) = hooks.filter(|_| reports) {
             for (name, value) in hooks.env(&req.id) {
@@ -163,7 +169,7 @@ impl Ptys {
             let _ = reading.join();
             let _ = output.send(Output::Exit(code));
         });
-        Ok(Spawned { reports })
+        Ok(Spawned { reports, prompted })
     }
 
     pub fn write(&self, id: &str, data: String) {

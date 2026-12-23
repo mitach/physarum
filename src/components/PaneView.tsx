@@ -3,7 +3,9 @@ import type { Pane } from '../types'
 import { hint } from '../commands'
 import type { Edge } from '../layout'
 import { actions, agentFor, folderName, paneName, shortBranch, useStore, type Status } from '../store'
+import { giveCard } from '../board'
 import { TerminalSession } from '../terminals'
+import { CARD_DRAG } from './Board'
 import { Editable } from './Editable'
 
 const DRAG_TYPE = 'application/x-pane'
@@ -55,14 +57,17 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
       onFocusCapture={() => actions.focus(pane.id)}
       onMouseDown={() => actions.focus(pane.id)}
       onDragOver={(e) => {
-        if (!dragging(e)) return
+        const card = e.dataTransfer.types.includes(CARD_DRAG)
+        if (!card && !dragging(e)) return
         e.preventDefault()
-        setZone(zoneAt(e))
+        setZone(card ? 'center' : zoneAt(e))
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setZone(null)}
       onDrop={(e) => {
         const from = e.dataTransfer.getData(DRAG_TYPE)
         setZone(null)
+        const card = e.dataTransfer.getData(CARD_DRAG)
+        if (card) return giveCard(card, pane.id)
         if (from && from !== pane.id) actions.dropPane(workspaceId, from, pane.id, zoneAt(e))
       }}
     >
