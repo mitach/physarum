@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { keyLabels } from '../commands'
-import { actions, activeWorkspace, MAX_PANES, useStore } from '../store'
+import { actions, activeWorkspace, MAX_PANES, paneKinds, useStore } from '../store'
 import { Modal } from './Modal'
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
@@ -17,12 +17,14 @@ function Stepper({ value, min, max, label, onChange }: { value: number; min: num
 }
 
 export function Launcher({ inline = false }: { inline?: boolean }) {
-  const { agents, presets, recentDirs } = useStore()
+  const state = useStore()
+  const { presets, recentDirs } = state
+  const kinds = paneKinds(state)
   const [cwd, setCwd] = useState(() => activeWorkspace()?.cwd ?? recentDirs[0] ?? '')
   const [name, setName] = useState('')
   const [tabs, setTabs] = useState(1)
   const [counts, setCounts] = useState<Record<string, number>>({ claude: 2 })
-  const total = agents.reduce((n, a) => n + (counts[a.id] ?? 0), 0)
+  const total = kinds.reduce((n, k) => n + (counts[k.key] ?? 0), 0)
   const valid = cwd.trim() !== '' && total > 0
   const request = { name, cwd: cwd.trim(), tabs, counts }
 
@@ -59,13 +61,13 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
       </label>
       <fieldset>
         <legend>Panes in each tab</legend>
-        {agents.map((a) => {
-          const n = counts[a.id] ?? 0
+        {kinds.map((k) => {
+          const n = counts[k.key] ?? 0
           return (
-            <div className="row" key={a.id}>
-              <span className="swatch" style={{ background: a.color }} />
-              <span className="grow">{a.name}</span>
-              <Stepper label={`${a.name} panes`} value={n} min={0} max={n + MAX_PANES - total} onChange={(v) => setCounts({ ...counts, [a.id]: v })} />
+            <div className="row" key={k.key}>
+              <span className="swatch" style={{ background: k.color }} />
+              <span className="grow">{k.name}</span>
+              <Stepper label={`${k.name} panes`} value={n} min={0} max={n + MAX_PANES - total} onChange={(v) => setCounts({ ...counts, [k.key]: v })} />
             </div>
           )
         })}

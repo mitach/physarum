@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api } from './api'
-import type { Agent, Pane, Preset, SavedState, Tree, Workspace } from './types'
+import type { Agent, Pane, Preset, SavedState, Shell, Tree, Workspace } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
@@ -23,6 +23,7 @@ export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).
 
 interface State extends SavedState {
   ready: boolean
+  shells: Shell[]
   dialog: Dialog
   broadcast: boolean
   zoomed: string | null
@@ -43,7 +44,9 @@ export const useStore = create<State>()(() => ({
   activeId: null,
   recentDirs: [],
   fontSize: FONT.initial,
+  shell: 'powershell',
   ready: false,
+  shells: [],
   dialog: null,
   broadcast: false,
   zoomed: null,
@@ -65,7 +68,31 @@ function patch(id: string, fn: (w: Workspace) => Partial<Workspace>): void {
   set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...fn(w) } : w)) }))
 }
 
-function newPane(agentId: string, cwd: string): Pane {
+/** The built-in terminal entry, unless it was given a command to run. */
+const isTerminal = (agent: Agent) => agent.id === 'shell' && !agent.command
+
+const shellName = (s: State, id: string) => (s.shells.find((x) => x.id === id) ?? s.shells[0])?.name
+
+export function paneName(s: State, pane: Pane): string {
+  const agent = agentFor(s, pane)
+  return (isTerminal(agent) && shellName(s, pane.shell ?? s.shell)) || agent.name
+}
+
+/** Something a pane can run: an agent's id, or `shell:<id>` for a certain shell. */
+export interface PaneKind {
+  key: string
+  name: string
+  color: string
+}
+
+export const paneKinds = (s: Pick<State, 'agents' | 'shells'>): PaneKind[] =>
+  s.agents.flatMap((a) =>
+    isTerminal(a) ? s.shells.map((x) => ({ key: `shell:${x.id}`, name: x.name, color: a.color })) : { key: a.id, name: a.name, color: a.color }
+  )
+
+function newPane(kind: string, cwd: string): Pane {
+  if (kind.startsWith('shell:')) return { id: uid(), agentId: 'shell', cwd, shell: kind.slice('shell:'.length) }
+  const agentId = kind
   const agent = get().agents.find((a) => a.id === agentId)
   const isClaude = /^claude(\.exe|\.cmd)?(\s|$)/i.test(agent?.command.trim() ?? '')
   return { id: uid(), agentId, cwd, ...(isClaude ? { sessionId: uid() } : {}) }
@@ -88,15 +115,15 @@ export const actions = {
   /** Open `tabs` tabs, each tiling the requested number of every agent. */
   launch({ name, cwd, tabs, counts }: Omit<Preset, 'id'>): void {
     const s = get()
-    const agentIds = s.agents.flatMap((a) => Array<string>(counts[a.id] ?? 0).fill(a.id)).slice(0, MAX_PANES)
-    if (!agentIds.length) return
+    const kinds = paneKinds(s).flatMap(({ key }) => Array<string>(counts[key] ?? 0).fill(key)).slice(0, MAX_PANES)
+    if (!kinds.length) return
     const base = name.trim() || folderName(cwd)
     const taken = new Set(s.workspaces.map((w) => w.name))
     const created = Array.from({ length: tabs }, (): Workspace => {
       let label = base
       for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
       taken.add(label)
-      const panes = agentIds.map((a) => newPane(a, cwd))
+      const panes = kinds.map((k) => newPane(k, cwd))
       return {
         id: uid(),
         name: label,
@@ -117,18 +144,18 @@ export const actions = {
   },
 
   /** New tab in the current folder, or the launcher when there isn't one yet. */
-  quickLaunch(agentId: string, count: number): void {
+  quickLaunch(kind: string, count: number): void {
     const cwd = activeWorkspace()?.cwd ?? get().recentDirs[0]
     if (!cwd) return set({ dialog: 'launcher' })
-    actions.launch({ name: '', cwd, tabs: 1, counts: { [agentId]: count } })
+    actions.launch({ name: '', cwd, tabs: 1, counts: { [kind]: count } })
   },
 
-  addPane(agentId: string, edge?: Edge): void {
+  addPane(kind: string, edge?: Edge): void {
     const w = activeWorkspace()
     if (!w) return set({ dialog: 'launcher' })
     if (ids(w.tree).length >= MAX_PANES) return notify(`A tab holds up to ${MAX_PANES} panes. Open a new tab for more.`)
     const from = w.focused ? w.panes[w.focused] : undefined
-    const pane = newPane(agentId, from?.cwd ?? w.cwd)
+    const pane = newPane(kind, from?.cwd ?? w.cwd)
     const all = [...ids(w.tree), pane.id]
     patch(w.id, () => ({
       panes: { ...w.panes, [pane.id]: pane },
@@ -299,7 +326,7 @@ export const actions = {
   toggleBroadcast: () => set((s) => ({ broadcast: !s.broadcast })),
   zoomFont: (step: number) =>
     set((s) => ({ fontSize: step ? Math.min(FONT.max, Math.max(FONT.min, s.fontSize + step)) : FONT.initial })),
-  setAgents: (agents: Agent[]) => set({ agents }),
+  saveSettings: (settings: Pick<State, 'agents' | 'shell'>) => set(settings),
   savePreset: (preset: Omit<Preset, 'id'>) =>
     set((s) => ({ presets: [...s.presets.filter((p) => p.name !== preset.name), { ...preset, id: uid() }] })),
   deletePreset: (id: string) => set((s) => ({ presets: s.presets.filter((p) => p.id !== id) }))
@@ -312,14 +339,15 @@ const snapshot = (s: State): SavedState => ({
   workspaces: s.workspaces,
   activeId: s.activeId,
   recentDirs: s.recentDirs,
-  fontSize: s.fontSize
+  fontSize: s.fontSize,
+  shell: s.shell
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
 export async function hydrate(): Promise<void> {
-  const saved = await api.loadState()
+  const [saved, shells] = await Promise.all([api.loadState(), api.listShells()])
   if (saved) set({ ...saved, started: saved.activeId ? { [saved.activeId]: true } : {} })
-  set({ ready: true })
+  set({ ready: true, shells })
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined

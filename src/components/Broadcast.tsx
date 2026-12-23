@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ids } from '../layout'
-import { actions, activeWorkspace, agentFor, notify, useStore } from '../store'
+import { actions, activeWorkspace, agentFor, notify, paneName, useStore } from '../store'
 import { TerminalSession } from '../terminals'
 
 export function Broadcast() {
@@ -12,7 +12,7 @@ export function Broadcast() {
   if (!w) return null
   const panes = ids(w.tree).map((id) => {
     const agent = agentFor(state, w.panes[id])
-    return { id, agent, name: w.panes[id].title ?? agent.name, on: picked[id] ?? agent.command !== '' }
+    return { id, agent, name: w.panes[id].title ?? paneName(state, w.panes[id]), on: picked[id] ?? agent.command !== '' }
   })
   const targets = panes.filter((p) => p.on)
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { Pane } from '../types'
 import { hint } from '../commands'
 import type { Edge } from '../layout'
-import { actions, agentFor, folderName, useStore, type Status } from '../store'
+import { actions, agentFor, folderName, paneName, useStore, type Status } from '../store'
 import { TerminalSession } from '../terminals'
 import { Editable } from './Editable'
 
@@ -30,7 +30,8 @@ interface Props {
 export function PaneView({ pane, generation, workspaceId, focused, visible, zoomed }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const session = useRef<TerminalSession | null>(null)
-  const agent = useStore((s) => agentFor(s, pane))
+  const color = useStore((s) => agentFor(s, pane).color)
+  const name = useStore((s) => paneName(s, pane))
   const status = useStore((s) => s.status[pane.id] ?? 'quiet')
   const fontSize = useStore((s) => s.fontSize)
   const [zone, setZone] = useState<Edge | 'center' | null>(null)
@@ -49,7 +50,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   return (
     <section
       className={`pane ${focused ? 'focused' : ''} ${status}`}
-      style={{ '--agent': agent.color } as React.CSSProperties}
+      style={{ '--agent': color } as React.CSSProperties}
       data-pane={pane.id}
       onFocusCapture={() => actions.focus(pane.id)}
       onMouseDown={() => actions.focus(pane.id)}
@@ -67,7 +68,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
     >
       <header draggable={!zoomed} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, pane.id)}>
         <span className={`dot ${status}`} title={STATUS_TEXT[status]} />
-        <Editable value={pane.title ?? agent.name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === agent.name ? '' : v)} />
+        <Editable value={pane.title ?? name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === name ? '' : v)} />
         <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
         {status === 'attention' && <span className="flag">waiting</span>}
         <span className="pane-tools">

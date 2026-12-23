@@ -14,7 +14,7 @@ after(async () => {
 
 test('launcher opens several tabs of mixed panes', async () => {
   await openTab(page, box.project, async () => {
-    await page.getByLabel('More: Shell panes').click()
+    await page.getByLabel('More: PowerShell panes').click()
     await page.getByLabel('More: Number of tabs').click()
   })
   await until('two tabs', async () => (await page.getByRole('tab').count()) === 2)

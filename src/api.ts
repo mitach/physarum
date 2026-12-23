@@ -1,12 +1,13 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AgentEvent, PaneOutput, SavedState, SpawnRequest } from './types'
+import type { AgentEvent, PaneOutput, SavedState, Shell, SpawnRequest } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
   loadState: () => invoke<SavedState | null>('load_state'),
   saveState: (state: SavedState) => invoke<void>('save_state', { state }),
+  listShells: () => invoke<Shell[]>('list_shells'),
   pickFolder: (current?: string) => invoke<string | null>('pick_folder', { current }),
 
   /** `reports` is true when the agent sends AgentEvents itself. */

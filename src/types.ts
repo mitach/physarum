@@ -13,11 +13,19 @@ export interface Agent {
   color: string
 }
 
+/** A terminal program installed on this PC. */
+export interface Shell {
+  id: string
+  name: string
+}
+
 export interface Pane {
   id: string
   agentId: string
   cwd: string
   title?: string
+  /** Which shell a terminal pane runs. Unset follows the default. */
+  shell?: string
   /** Claude conversation id, so the pane can resume after a restart. */
   sessionId?: string
 }
@@ -36,6 +44,7 @@ export interface Preset {
   name: string
   cwd: string
   tabs: number
+  /** Panes per tab, keyed by PaneKind. */
   counts: Record<string, number>
 }
 
@@ -47,6 +56,8 @@ export interface SavedState {
   activeId: string | null
   recentDirs: string[]
   fontSize: number
+  /** Default shell, also opened when an agent quits. */
+  shell: string
 }
 
 export interface SpawnRequest {
@@ -54,6 +65,7 @@ export interface SpawnRequest {
   cwd: string
   command: string
   sessionId?: string
+  shell: string
   cols: number
   rows: number
 }

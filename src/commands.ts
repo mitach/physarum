@@ -1,4 +1,4 @@
-import { actions, activeWorkspace, BUILT_IN_AGENTS, useStore } from './store'
+import { actions, activeWorkspace, BUILT_IN_AGENTS, paneKinds, useStore } from './store'
 
 export interface Command {
   id: string
@@ -25,9 +25,9 @@ export const COMMANDS: Command[] = [
   ),
   { id: 'add-claude', group: 'Panes', title: 'Add Claude pane', keys: 'Ctrl+Shift+KeyA', run: () => actions.addPane('claude') },
   { id: 'add-codex', group: 'Panes', title: 'Add Codex pane', keys: 'Ctrl+Shift+KeyX', run: () => actions.addPane('codex') },
-  { id: 'add-shell', group: 'Panes', title: 'Add shell pane', keys: 'Ctrl+Shift+KeyS', run: () => actions.addPane('shell') },
-  { id: 'split-right', group: 'Panes', title: 'Split right with a shell', keys: 'Ctrl+Shift+KeyE', run: () => actions.addPane('shell', 'right') },
-  { id: 'split-down', group: 'Panes', title: 'Split down with a shell', keys: 'Ctrl+Shift+KeyO', run: () => actions.addPane('shell', 'bottom') },
+  { id: 'add-shell', group: 'Panes', title: 'Add terminal pane', keys: 'Ctrl+Shift+KeyS', run: () => actions.addPane('shell') },
+  { id: 'split-right', group: 'Panes', title: 'Split right with a terminal', keys: 'Ctrl+Shift+KeyE', run: () => actions.addPane('shell', 'right') },
+  { id: 'split-down', group: 'Panes', title: 'Split down with a terminal', keys: 'Ctrl+Shift+KeyO', run: () => actions.addPane('shell', 'bottom') },
   { id: 'focus-left', group: 'Panes', title: 'Focus pane to the left', keys: 'Ctrl+Shift+ArrowLeft', run: () => actions.focusNeighbor('left') },
   { id: 'focus-right', group: 'Panes', title: 'Focus pane to the right', keys: 'Ctrl+Shift+ArrowRight', run: () => actions.focusNeighbor('right') },
   { id: 'focus-up', group: 'Panes', title: 'Focus pane above', keys: 'Ctrl+Shift+ArrowUp', run: () => actions.focusNeighbor('top') },
@@ -55,15 +55,15 @@ export const COMMANDS: Command[] = [
   { id: 'shortcuts', group: 'View', title: 'Keyboard shortcuts', keys: 'Ctrl+Shift+Slash', run: () => actions.open('shortcuts') }
 ]
 
-/** Built-in commands plus saved presets and any custom agents. */
+/** Built-in commands plus saved presets, each installed shell and any custom agents. */
 export function allCommands(): Command[] {
-  const { presets, agents } = useStore.getState()
+  const state = useStore.getState()
   return [
-    ...presets.map((p): Command => ({ id: `preset-${p.id}`, group: 'Open', title: `Open preset: ${p.name}`, run: () => actions.launch(p) })),
-    ...agents
-      .filter((a) => !BUILT_IN_AGENTS.has(a.id))
-      .map((a): Command => ({ id: `add-${a.id}`, group: 'Panes', title: `Add ${a.name} pane`, run: () => actions.addPane(a.id) })),
-    ...COMMANDS
+    ...state.presets.map((p): Command => ({ id: `preset-${p.id}`, group: 'Open', title: `Open preset: ${p.name}`, run: () => actions.launch(p) })),
+    ...COMMANDS,
+    ...paneKinds(state)
+      .filter((k) => !BUILT_IN_AGENTS.has(k.key))
+      .map((k): Command => ({ id: `add-${k.key}`, group: 'Panes', title: `Add ${k.name} pane`, run: () => actions.addPane(k.key) }))
   ]
 }
 

@@ -3,7 +3,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
 import { api } from './api'
-import { actions, activeWorkspace, agentFor, useStore } from './store'
+import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
 import type { AgentEvent, PaneOutput } from './types'
 
 const THEME = {
@@ -120,7 +120,15 @@ export class TerminalSession {
     const { cols, rows } = this.term
     try {
       const { reports } = await api.spawn(
-        { id: this.ptyId, cwd: pane.cwd, command: agentFor(state, pane).command, sessionId: pane.sessionId, cols, rows },
+        {
+          id: this.ptyId,
+          cwd: pane.cwd,
+          command: agentFor(state, pane).command,
+          sessionId: pane.sessionId,
+          shell: pane.shell ?? state.shell,
+          cols,
+          rows
+        },
         (output) => this.receive(output)
       )
       this.reports = reports && !this.agentQuit
@@ -217,7 +225,7 @@ export class TerminalSession {
     const home = state.workspaces.find((x) => x.panes[this.paneId])
     const pane = home?.panes[this.paneId]
     if (!home || !pane || !agentFor(state, pane).command) return
-    api.notify(`${pane.title ?? agentFor(state, pane).name} is waiting`, home.name, this.paneId)
+    api.notify(`${pane.title ?? paneName(state, pane)} is waiting`, home.name, this.paneId)
   }
 
   private exited(code: number): void {

@@ -4,6 +4,7 @@ mod claude;
 mod command;
 mod hooks;
 mod ptys;
+mod shells;
 mod store;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWin
 
 use hooks::AgentHooks;
 use ptys::{Ptys, SpawnRequest, Spawned};
+use shells::Shell;
 use store::Store;
 
 /// None when the listener couldn't start. Panes still work without it.
@@ -32,6 +34,11 @@ fn save_state(store: State<Store>, state: Value) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_shells(shells: State<Vec<Shell>>) -> Vec<Shell> {
+    shells.inner().clone()
+}
+
+#[tauri::command]
 async fn pick_folder(window: WebviewWindow, current: Option<String>) -> Option<String> {
     let mut dialog = rfd::AsyncFileDialog::new().set_parent(&window);
     if let Some(dir) = current.filter(|d| !d.is_empty()) {
@@ -41,8 +48,14 @@ async fn pick_folder(window: WebviewWindow, current: Option<String>) -> Option<S
 }
 
 #[tauri::command(async)]
-fn pty_spawn(ptys: State<Ptys>, hooks: State<Hooks>, request: SpawnRequest, output: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
-    ptys.spawn(request, hooks.0.as_ref(), output)
+fn pty_spawn(
+    ptys: State<Ptys>,
+    shells: State<Vec<Shell>>,
+    hooks: State<Hooks>,
+    request: SpawnRequest,
+    output: Channel<InvokeResponseBody>,
+) -> Result<Spawned, String> {
+    ptys.spawn(request, &shells, hooks.0.as_ref(), output)
 }
 
 // These run on the main thread, which keeps keystrokes in order. None of them block.
@@ -122,9 +135,11 @@ fn main() {
     }
     builder
         .manage(Ptys::default())
+        .manage(shells::detect())
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
+            list_shells,
             pick_folder,
             pty_spawn,
             pty_write,

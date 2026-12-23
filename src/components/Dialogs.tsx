@@ -23,6 +23,8 @@ export function ConfirmClose({ id }: { id: string }) {
 
 export function Settings() {
   const [agents, setAgents] = useState(() => useStore.getState().agents)
+  const [shell, setShell] = useState(() => useStore.getState().shell)
+  const shells = useStore((s) => s.shells)
   const edit = (i: number, change: Partial<(typeof agents)[number]>) =>
     setAgents(agents.map((a, j) => (i === j ? { ...a, ...change } : a)))
   const valid = agents.every((a) => a.name.trim())
@@ -32,11 +34,16 @@ export function Settings() {
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
-          actions.setAgents(agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })))
+          actions.saveSettings({ shell, agents: agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })) })
           close()
         }}
       >
-        <h1>Agents</h1>
+        <h1>Terminal</h1>
+        <p>Opens for new terminal panes and when you quit an agent. You can still pick another one for any pane.</p>
+        <select aria-label="Default terminal" value={shells.some((s) => s.id === shell) ? shell : shells[0]?.id} onChange={(e) => setShell(e.target.value)}>
+          {shells.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <h1 className="section">Agents</h1>
         <p>The command each pane runs when it opens. Add flags here, such as a model. Panes already open change when restarted.</p>
         {agents.map((a, i) => (
           <div className="row agent" key={a.id}>

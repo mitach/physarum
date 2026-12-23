@@ -2,13 +2,17 @@ use std::path::PathBuf;
 
 use portable_pty::CommandBuilder;
 
+use crate::shells::Shell;
+
 /// How to run a pane's command.
 #[derive(Debug, PartialEq)]
 pub enum Launch {
     /// Started without a shell, which saves a PowerShell process per pane.
     Direct(Vec<String>),
-    /// Needs PowerShell: syntax we don't interpret, or no command at all.
-    Shell(Option<String>),
+    /// Uses syntax we don't interpret, so PowerShell runs it.
+    PowerShell(String),
+    /// No command: just the user's shell.
+    Terminal,
 }
 
 pub fn first_word(command: &str) -> &str {
@@ -48,7 +52,7 @@ pub fn plan(command: &str, extra: &[String]) -> Launch {
 fn plan_with(command: &str, extra: &[String], find: impl Fn(&str) -> Option<PathBuf>) -> Launch {
     let command = command.trim();
     if command.is_empty() {
-        return Launch::Shell(None);
+        return Launch::Terminal;
     }
     if let Some(mut words) = split(command)
         && let Some(path) = find(&words[0])
@@ -68,25 +72,23 @@ fn plan_with(command: &str, extra: &[String], find: impl Fn(&str) -> Option<Path
         }
     }
     let extra = extra.iter().map(|a| format!(" {}", powershell_quote(a))).collect::<String>();
-    Launch::Shell(Some(format!("{command}{extra}")))
+    Launch::PowerShell(format!("{command}{extra}"))
 }
 
 impl Launch {
-    pub fn builder(&self) -> CommandBuilder {
+    pub fn builder(&self, shell: &Shell) -> CommandBuilder {
         match self {
             Launch::Direct(argv) => {
                 let mut builder = CommandBuilder::new(&argv[0]);
                 builder.args(&argv[1..]);
                 builder
             }
-            Launch::Shell(command) => {
+            Launch::PowerShell(command) => {
                 let mut builder = CommandBuilder::new("powershell.exe");
-                builder.arg("-NoLogo");
-                if let Some(command) = command {
-                    builder.args(["-NoExit", "-Command", command]);
-                }
+                builder.args(["-NoLogo", "-NoExit", "-Command", command]);
                 builder
             }
+            Launch::Terminal => shell.builder(),
         }
     }
 }
@@ -109,7 +111,7 @@ mod tests {
         Launch::Direct(argv.iter().map(|s| s.to_string()).collect())
     }
     fn shell(command: &str) -> Launch {
-        Launch::Shell(Some(command.into()))
+        Launch::PowerShell(command.into())
     }
 
     #[test]
@@ -121,7 +123,7 @@ mod tests {
 
     #[test]
     fn everything_else_goes_to_powershell() {
-        assert_eq!(plan("  ", &[]), Launch::Shell(None));
+        assert_eq!(plan("  ", &[]), Launch::Terminal);
         for command in ["claude | tee log", "claude; ls", "claude $env:X", r#"claude "$x""#, "claude 'open", "unknown-tool", "codex 'a b'"] {
             assert_eq!(plan(command, &[]), shell(command));
         }

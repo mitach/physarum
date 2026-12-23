@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::command::{Launch, plan};
-use crate::hooks::AgentHooks;
 use crate::claude;
+use crate::hooks::AgentHooks;
+use crate::shells::{self, Shell};
 
 /// Set when the app itself is launched from an agent's terminal. Passing these on
 /// would make each pane believe it is nested inside that session.
@@ -39,6 +40,8 @@ pub struct SpawnRequest {
     cwd: String,
     command: String,
     session_id: Option<String>,
+    /// Opened when there is no command, and after an agent quits.
+    shell: String,
     cols: u16,
     rows: u16,
 }
@@ -74,7 +77,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
 }
 
 impl Ptys {
-    pub fn spawn(&self, req: SpawnRequest, hooks: Option<&AgentHooks>, out: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
+    pub fn spawn(&self, req: SpawnRequest, shells: &[Shell], hooks: Option<&AgentHooks>, out: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
         if !Path::new(&req.cwd).is_dir() {
             return Err(format!("Folder not found: {}", req.cwd));
         }
@@ -93,15 +96,16 @@ impl Ptys {
             builder.env("COLORTERM", "truecolor");
             builder
         };
+        let shell = shells::find(shells, &req.shell);
         let launch = plan(command, &extra);
-        let mut first = prepare(launch.builder());
+        let mut first = prepare(launch.builder(&shell));
         if let Some(hooks) = hooks.filter(|_| reports) {
             for (name, value) in hooks.env(&req.id) {
                 first.env(name, value);
             }
         }
         // Quitting an agent should leave a usable prompt in its folder.
-        let follow_up = matches!(launch, Launch::Direct(_)).then(|| prepare(Launch::Shell(None).builder()));
+        let follow_up = matches!(launch, Launch::Direct(_)).then(|| prepare(shell.builder()));
 
         let pair = native_pty_system().openpty(size(req.cols, req.rows)).map_err(|e| e.to_string())?;
         let mut child = pair.slave.spawn_command(first).map_err(|e| e.to_string())?;

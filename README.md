@@ -19,8 +19,8 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | --- | --- |
 | Ctrl+Shift+T | New tab: pick a folder, agents and number of tabs |
 | Ctrl+Shift+1, 2, 3, 4, 6, 8 | New tab with that many Claude sessions |
-| Ctrl+Shift+A / X / S | Add a Claude / Codex / shell pane |
-| Ctrl+Shift+E / O | Split right / down with a shell |
+| Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
+| Ctrl+Shift+E / O | Split right / down with a terminal |
 | Ctrl+Shift+Arrows | Move between panes |
 | Ctrl+Shift+Enter | Maximize or restore the pane |
 | Ctrl+Shift+G | Tile panes evenly |
@@ -34,6 +34,12 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 Drag a pane by its header to dock it beside another pane, or onto the middle of one
 to swap them. Drag tabs to reorder. Double-click a tab or pane name to rename it.
 Shortcuts are defined in `src/commands.ts`.
+
+## Terminals
+
+Physarum finds PowerShell, PowerShell 7, Command Prompt and Git Bash on your PC. Pick the
+default in Settings (Ctrl+,), choose any mix when opening a tab, or add one from the
+command palette. For anything else, such as WSL, add its command as an agent in Settings.
 
 ## Develop
 
@@ -56,7 +62,7 @@ that ships with Windows.
 - **Layout** (`src/layout.ts`): a split tree of pure functions. Panes are rendered as a
   flat list positioned from it, so rearranging never restarts a terminal.
 - **Processes** (`src-tauri/src/ptys.rs`, `command.rs`): agents start directly. When you
-  quit one, PowerShell takes over the pane. Commands using shell syntax run in
+  quit one, your default terminal takes over the pane. Commands using shell syntax run in
   PowerShell from the start.
 - **Claude conversations** (`claude.rs`): each Claude pane has its own session id and
   resumes it after a restart.

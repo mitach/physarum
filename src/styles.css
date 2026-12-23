@@ -51,6 +51,8 @@ input:not([type='checkbox'], [type='color']), textarea {
   border-radius: 5px;
   resize: none;
 }
+select { font: inherit; color: inherit; width: 100%; padding: 6px 9px; background: var(--base); border: 1px solid var(--line); border-radius: 5px; }
+.section { margin-top: 24px; }
 ::placeholder { color: #7b858e; }
 :focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
 .xterm :focus-visible { outline: none; }
