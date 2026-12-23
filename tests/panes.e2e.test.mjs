@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { alive, openTab, panes, sandbox, until } from './harness.mjs'
+
+const box = sandbox()
+let app, page, errors
+before(async () => ({ app, page, errors } = await box.launch()))
+after(async () => {
+  await app?.close()
+  box.clean()
+})
+
+test('launcher opens several tabs of mixed panes', async () => {
+  await openTab(page, box.project, async () => {
+    await page.getByLabel('More: Shell panes').click()
+    await page.getByLabel('More: Number of tabs').click()
+  })
+  await until('two tabs', async () => (await page.getByRole('tab').count()) === 2)
+  assert.equal(await panes(page).count(), 3)
+  await until('agents in both tabs to start', () => box.agents().length === 4)
+})
+
+test('shortcuts open, add, close and move between panes and tabs', async () => {
+  await page.keyboard.press('Control+Shift+Digit4')
+  await until('four panes', async () => (await panes(page).count()) === 4)
+  await until('four more agents', () => box.agents().length === 8)
+  await page.keyboard.press('Control+Shift+KeyA')
+  await until('five panes', async () => (await panes(page).count()) === 5)
+  await until('the new agent', () => box.agents().length === 9)
+  await page.keyboard.press('Control+Shift+KeyW')
+  await until('four panes again', async () => (await panes(page).count()) === 4)
+  await until('its process to stop', () => box.agents().filter((a) => alive(a.pid)).length === 8)
+
+  await page.keyboard.press('Control+Digit1')
+  assert.equal(await panes(page).count(), 3)
+  await page.keyboard.press('Control+Shift+Tab')
+  assert.equal(await panes(page).count(), 4)
+})
+
+test('typing reaches only the focused pane, broadcast reaches all', async () => {
+  await page.keyboard.type('just one')
+  await page.keyboard.press('Enter')
+  const got = (text) => box.agents().filter((a) => a.log.includes(`got:${text}`)).length
+  await until('typed line', () => got('just one') === 1)
+
+  await page.keyboard.press('Control+Shift+KeyB')
+  await page.getByLabel('Prompt to send').fill('hello all')
+  await page.keyboard.press('Enter')
+  await until('broadcast', () => got('hello all') === 4)
+  await page.keyboard.press('Escape')
+  assert.equal(got('just one'), 1)
+})
+
+test('resizing, docking and maximizing keep processes alive', async () => {
+  const before = box.agents().filter((a) => alive(a.pid)).map((a) => a.pid)
+  const first = panes(page).first()
+  const width = async () => (await first.boundingBox()).width
+  const original = await width()
+  await page.keyboard.press('Control+Shift+KeyG')
+  await until('a 2x2 layout', async () => (await width()) > original * 1.3)
+  const start = await width()
+
+  const d = await page.locator('.workspace:not(.hidden) .divider.row').first().boundingBox()
+  await page.mouse.move(d.x + d.width / 2, d.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(d.x + 150, d.y + 40, { steps: 5 })
+  await page.mouse.up()
+  assert.ok((await width()) > start + 100, 'divider drag widens the first pane')
+
+  await first.locator('header').dragTo(panes(page).nth(3), { targetPosition: { x: 300, y: 5 } })
+  await until('pane to dock at the bottom right', async () => {
+    const a = await first.boundingBox()
+    return a.y > 200
+  })
+  await page.keyboard.press('Control+Shift+Enter')
+  await until('maximized pane', async () => (await page.locator('.workspace:not(.hidden) .slot:visible').count()) >= 1 && (await width()) > start * 1.8)
+  await page.keyboard.press('Control+Shift+Enter')
+  await page.keyboard.press('Control+Shift+KeyG')
+  await until('even tiling', async () => Math.abs((await width()) - start) < 3)
+  assert.ok(before.every(alive), 'no process restarted')
+})
+
+test('an agent that finishes in another tab asks for attention', async () => {
+  await page.keyboard.type('work')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+Digit1')
+  await page.locator('.waiting').waitFor({ timeout: 15000 })
+  await page.keyboard.press('Control+Shift+KeyN')
+  await until('the waiting pane to open', async () => (await panes(page).count()) === 4)
+  assert.equal(await page.locator('.waiting').count(), 0)
+  assert.deepEqual(errors, [])
+})

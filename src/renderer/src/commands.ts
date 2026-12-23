@@ -1,0 +1,87 @@
+import { actions, activeWorkspace, BUILT_IN_AGENTS, useStore } from './store'
+
+export interface Command {
+  id: string
+  title: string
+  group: 'Open' | 'Panes' | 'Tabs' | 'Agents' | 'View'
+  /** Modifiers plus a KeyboardEvent.code, so shortcuts work on any keyboard layout. */
+  keys?: string
+  run: () => void
+}
+
+const focusedPane = () => activeWorkspace()?.focused
+
+export const COMMANDS: Command[] = [
+  { id: 'launcher', group: 'Open', title: 'New tab...', keys: 'Ctrl+Shift+KeyT', run: () => actions.open('launcher') },
+  { id: 'palette', group: 'Open', title: 'Command palette', keys: 'Ctrl+Shift+KeyP', run: () => actions.open('palette') },
+  ...[1, 2, 3, 4, 6, 8].map(
+    (n): Command => ({
+      id: `claude-${n}`,
+      group: 'Open',
+      title: n === 1 ? 'New tab with 1 Claude session' : `New tab with ${n} Claude sessions`,
+      keys: `Ctrl+Shift+Digit${n}`,
+      run: () => actions.quickLaunch('claude', n)
+    })
+  ),
+  { id: 'add-claude', group: 'Panes', title: 'Add Claude pane', keys: 'Ctrl+Shift+KeyA', run: () => actions.addPane('claude') },
+  { id: 'add-codex', group: 'Panes', title: 'Add Codex pane', keys: 'Ctrl+Shift+KeyX', run: () => actions.addPane('codex') },
+  { id: 'add-shell', group: 'Panes', title: 'Add shell pane', keys: 'Ctrl+Shift+KeyS', run: () => actions.addPane('shell') },
+  { id: 'split-right', group: 'Panes', title: 'Split right with a shell', keys: 'Ctrl+Shift+KeyE', run: () => actions.addPane('shell', 'right') },
+  { id: 'split-down', group: 'Panes', title: 'Split down with a shell', keys: 'Ctrl+Shift+KeyO', run: () => actions.addPane('shell', 'bottom') },
+  { id: 'focus-left', group: 'Panes', title: 'Focus pane to the left', keys: 'Ctrl+Shift+ArrowLeft', run: () => actions.focusNeighbor('left') },
+  { id: 'focus-right', group: 'Panes', title: 'Focus pane to the right', keys: 'Ctrl+Shift+ArrowRight', run: () => actions.focusNeighbor('right') },
+  { id: 'focus-up', group: 'Panes', title: 'Focus pane above', keys: 'Ctrl+Shift+ArrowUp', run: () => actions.focusNeighbor('top') },
+  { id: 'focus-down', group: 'Panes', title: 'Focus pane below', keys: 'Ctrl+Shift+ArrowDown', run: () => actions.focusNeighbor('bottom') },
+  { id: 'zoom', group: 'Panes', title: 'Maximize or restore pane', keys: 'Ctrl+Shift+Enter', run: () => actions.toggleZoom() },
+  { id: 'tile', group: 'Panes', title: 'Tile panes evenly', keys: 'Ctrl+Shift+KeyG', run: () => actions.tile() },
+  { id: 'restart', group: 'Panes', title: 'Restart pane', keys: 'Ctrl+Shift+KeyR', run: () => { const p = focusedPane(); if (p) actions.restartPane(p) } },
+  { id: 'close-pane', group: 'Panes', title: 'Close pane', keys: 'Ctrl+Shift+KeyW', run: () => { const p = focusedPane(); if (p) actions.closePane(p) } },
+  { id: 'next-tab', group: 'Tabs', title: 'Next tab', keys: 'Ctrl+Tab', run: () => actions.cycle(1) },
+  { id: 'prev-tab', group: 'Tabs', title: 'Previous tab', keys: 'Ctrl+Shift+Tab', run: () => actions.cycle(-1) },
+  ...Array.from({ length: 9 }, (_, i): Command => ({
+    id: `tab-${i + 1}`,
+    group: 'Tabs',
+    title: `Go to tab ${i + 1}`,
+    keys: `Ctrl+Digit${i + 1}`,
+    run: () => actions.activateIndex(i)
+  })),
+  { id: 'close-tab', group: 'Tabs', title: 'Close tab', keys: 'Ctrl+Shift+KeyQ', run: () => { const w = activeWorkspace(); if (w) actions.requestCloseWorkspace(w.id) } },
+  { id: 'broadcast', group: 'Agents', title: 'Send a prompt to several panes', keys: 'Ctrl+Shift+KeyB', run: () => actions.toggleBroadcast() },
+  { id: 'attention', group: 'Agents', title: 'Go to the next waiting agent', keys: 'Ctrl+Shift+KeyN', run: () => actions.focusAttention() },
+  { id: 'font-up', group: 'View', title: 'Larger text', keys: 'Ctrl+Equal', run: () => actions.zoomFont(1) },
+  { id: 'font-down', group: 'View', title: 'Smaller text', keys: 'Ctrl+Minus', run: () => actions.zoomFont(-1) },
+  { id: 'font-reset', group: 'View', title: 'Reset text size', keys: 'Ctrl+Digit0', run: () => actions.zoomFont(0) },
+  { id: 'settings', group: 'View', title: 'Agents and settings', keys: 'Ctrl+Comma', run: () => actions.open('settings') },
+  { id: 'shortcuts', group: 'View', title: 'Keyboard shortcuts', keys: 'Ctrl+Shift+Slash', run: () => actions.open('shortcuts') }
+]
+
+/** Built-in commands plus saved presets and any custom agents. */
+export function allCommands(): Command[] {
+  const { presets, agents } = useStore.getState()
+  return [
+    ...presets.map((p): Command => ({ id: `preset-${p.id}`, group: 'Open', title: `Open preset: ${p.name}`, run: () => actions.launch(p) })),
+    ...agents
+      .filter((a) => !BUILT_IN_AGENTS.has(a.id))
+      .map((a): Command => ({ id: `add-${a.id}`, group: 'Panes', title: `Add ${a.name} pane`, run: () => actions.addPane(a.id) })),
+    ...COMMANDS
+  ]
+}
+
+const byKeys = new Map(COMMANDS.filter((c) => c.keys).map((c) => [c.keys, c]))
+
+export function commandFor(e: KeyboardEvent): Command | undefined {
+  // AltGr reports as Ctrl+Alt and types characters, so never claim it.
+  if (!e.ctrlKey || e.altKey || e.metaKey) return undefined
+  const code = e.code === 'NumpadAdd' ? 'Equal' : e.code === 'NumpadSubtract' ? 'Minus' : e.code
+  return byKeys.get(`Ctrl+${e.shiftKey ? 'Shift+' : ''}${code}`)
+}
+
+const LABELS: Record<string, string> = {
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Equal: '+', Minus: '-', Comma: ',', Slash: '?'
+}
+export const keyLabels = (keys: string) =>
+  keys.split('+').map((k) => LABELS[k] ?? k.replace(/^(Key|Digit)/, ''))
+export const hint = (id: string) => {
+  const keys = COMMANDS.find((c) => c.id === id)?.keys
+  return keys ? ` (${keyLabels(keys).join('+')})` : ''
+}

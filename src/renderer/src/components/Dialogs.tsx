@@ -1,0 +1,83 @@
+import { useState } from 'react'
+import { COMMANDS, keyLabels } from '../commands'
+import { actions, BUILT_IN_AGENTS, useStore } from '../store'
+import { Modal } from './Modal'
+
+const close = () => useStore.setState({ dialog: null, confirmClose: null })
+
+export function ConfirmClose({ id }: { id: string }) {
+  const w = useStore((s) => s.workspaces.find((x) => x.id === id))
+  if (!w) return null
+  const n = Object.keys(w.panes).length
+  return (
+    <Modal title="Close tab" className="small">
+      <h1>Close {w.name}?</h1>
+      <p>This stops {n === 1 ? 'its terminal' : `all ${n} of its terminals`}. Claude conversations stay available through claude --resume.</p>
+      <div className="buttons">
+        <button onClick={close}>Keep open</button>
+        <button className="primary" data-autofocus onClick={() => actions.closeWorkspace(id)}>Close tab</button>
+      </div>
+    </Modal>
+  )
+}
+
+export function Settings() {
+  const [agents, setAgents] = useState(() => useStore.getState().agents)
+  const edit = (i: number, change: Partial<(typeof agents)[number]>) =>
+    setAgents(agents.map((a, j) => (i === j ? { ...a, ...change } : a)))
+  const valid = agents.every((a) => a.name.trim())
+  return (
+    <Modal title="Agents and settings">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!valid) return
+          actions.setAgents(agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })))
+          close()
+        }}
+      >
+        <h1>Agents</h1>
+        <p>The command each pane runs when it opens. Add flags here, such as a model. Panes already open change when restarted.</p>
+        {agents.map((a, i) => (
+          <div className="row agent" key={a.id}>
+            <input type="color" aria-label={`${a.name} color`} value={a.color} onChange={(e) => edit(i, { color: e.target.value })} />
+            <input aria-label="Agent name" value={a.name} placeholder="Name" onChange={(e) => edit(i, { name: e.target.value })} />
+            <input className="mono" aria-label={`${a.name} command`} value={a.command} spellCheck={false} placeholder="Plain shell" onChange={(e) => edit(i, { command: e.target.value })} />
+            {BUILT_IN_AGENTS.has(a.id) ? (
+              <span className="icon" />
+            ) : (
+              <button type="button" className="icon" aria-label={`Remove ${a.name}`} onClick={() => setAgents(agents.filter((_, j) => j !== i))}>×</button>
+            )}
+          </div>
+        ))}
+        <button type="button" onClick={() => setAgents([...agents, { id: crypto.randomUUID(), name: '', command: '', color: '#b59bd1' }])}>Add agent</button>
+        <div className="buttons">
+          <button type="button" onClick={() => useStore.setState({ dialog: 'shortcuts' })}>Keyboard shortcuts</button>
+          <button className="primary" disabled={!valid}>Save</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function Shortcuts() {
+  const groups = [...new Set(COMMANDS.map((c) => c.group))]
+  return (
+    <Modal title="Keyboard shortcuts" className="wide">
+      <h1>Keyboard shortcuts</h1>
+      <div className="shortcut-groups">
+        {groups.map((g) => (
+          <section key={g}>
+            <h2>{g}</h2>
+            {COMMANDS.filter((c) => c.group === g && c.keys).map((c) => (
+              <div className="row" key={c.id}>
+                <span className="grow">{c.title}</span>
+                {keyLabels(c.keys!).map((k) => <kbd key={k}>{k}</kbd>)}
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+    </Modal>
+  )
+}
