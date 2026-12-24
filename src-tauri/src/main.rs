@@ -13,6 +13,7 @@ mod ptys;
 mod shells;
 mod store;
 mod usage;
+mod work;
 mod worktree;
 
 use std::path::{Path, PathBuf};
@@ -32,6 +33,9 @@ use store::Store;
 
 /// None when the listener couldn't start. Panes still work without it.
 struct Hooks(Option<AgentHooks>);
+
+/// Where reports are kept that were opened as a page.
+struct Reports(PathBuf);
 
 #[tauri::command]
 fn load_state(store: State<Store>) -> Option<Value> {
@@ -177,6 +181,27 @@ fn usage_history(days: u64, from: String) -> Vec<usage::Used> {
     claude::config_dir().map_or_else(Vec::new, |config| usage::history(&config, days, &from))
 }
 
+/// What was committed in the repositories of some folders. `from` is in milliseconds.
+#[tauri::command(async)]
+fn work_since(dirs: Vec<String>, from: u64, count_lines: bool) -> Vec<work::Repo> {
+    work::since(dirs, from, count_lines)
+}
+
+/// Save a report as a page, show it in the browser, and return its path.
+#[tauri::command(async)]
+fn open_report(reports: State<Reports>, name: String, html: String) -> Result<String, String> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Unknown report name".into());
+    }
+    let path = reports.0.join(format!("{name}.html"));
+    std::fs::create_dir_all(&reports.0).and_then(|()| std::fs::write(&path, html)).map_err(|e| e.to_string())?;
+    // Tests would leave a browser tab behind each time.
+    if std::env::var_os("PHYSARUM_DATA_DIR").is_none() {
+        open::that_detached(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 fn answer_call(calls: State<calls::Calls>, id: u64, ok: bool, text: String) {
     calls.answer(id, if ok { Ok(text) } else { Err(text) });
@@ -275,6 +300,8 @@ fn main() {
             stop_job,
             tokens_used,
             usage_history,
+            work_since,
+            open_report,
             keep_awake,
             answer_call,
             notify,
@@ -287,6 +314,7 @@ fn main() {
             };
             std::fs::create_dir_all(&dir)?;
             app.manage(Store::new(&dir));
+            app.manage(Reports(dir.join("reports")));
             app.manage(Attachments { root: dir.join("attachments") });
 
             let handle = app.handle().clone();

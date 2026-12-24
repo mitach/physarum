@@ -20,6 +20,7 @@ export function Rail() {
   return (
     <nav className="rail" aria-label="Main">
       {opens('Inbox', 'bell', 'inbox', waiting)}
+      {opens('Report', 'report', 'report')}
       {button('Task board', 'tasks', 'board', board, actions.toggleBoard)}
       {button('All projects', 'grid', 'full-board', full, () => actions.showFullBoard(!full))}
       <hr />

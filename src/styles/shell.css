@@ -50,6 +50,10 @@
 .rail .badge { position: absolute; top: 1px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--fill); color: var(--ink); font: 700 10px/15px var(--sans); }
 .rail hr { width: 20px; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
 .rail .last { margin-top: auto; }
+@media (max-height: 560px) {
+  .rail hr { display: none; }
+  .rail button { min-height: 30px; }
+}
 /* Names appear beside the rail, faster than a title would. */
 .rail button::after, .rail button::before { pointer-events: none; opacity: 0; transition: opacity var(--quick) 250ms; }
 .rail button::after {

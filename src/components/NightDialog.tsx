@@ -142,6 +142,7 @@ function Progress({ night }: { night: Night }) {
         )
       })}
       <div className="buttons">
+        {night.ended && <button onClick={() => actions.open('report')}>Report on all projects</button>}
         {night.ended
           ? <button onClick={() => useStore.setState({ night: null })}>Plan another night</button>
           : <button title="Agents that are working carry on, but no more tasks start" onClick={() => endNight('stopped')}>End now</button>}

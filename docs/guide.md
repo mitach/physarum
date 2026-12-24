@@ -10,6 +10,7 @@
 - [Overnight](#overnight)
 - [Chores](#chores)
 - [The inbox](#the-inbox)
+- [The report](#the-report)
 - [Usage](#usage)
 - [Themes](#themes)
 - [Shortcuts](#shortcuts)
@@ -138,6 +139,16 @@ it. A chore isn't added again while its last one is still open.
 Everything that waits for you, in every project: questions from the lead, agents that ask
 for permission, failed checks and finished work. Answer the lead right there, or peek at
 an agent's terminal before you go to it.
+
+## The report
+
+What got done in every project in the last 24 hours, 3 days or 7 days: finished tasks with
+what their agent said, what still waits for you, and your commits, also those on branches
+that aren't merged yet. It finds projects by your tabs, your tasks and Claude's logs, so it
+includes work outside Physarum. No AI writes it, so it uses no tokens.
+
+**Open as a page** saves it as one file and shows it in your browser. **Copy as text** is
+for a message. Tasks you deleted from the board are missing, but their commits are not.
 
 ## Usage
 

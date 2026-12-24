@@ -10,7 +10,7 @@ import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } fr
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'usage' | 'chores' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'report' | 'usage' | 'chores' | null
 
 export const MAX_PANES = 16
 const MAX_LOG = 200

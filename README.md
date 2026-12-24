@@ -65,7 +65,7 @@ nothing reaches your branch until you merge it.
   </tr>
 </table>
 
-And also: up to 16 terminals in a tab, saved layouts, conversations that resume after a
+And also: a [report](docs/guide.md#the-report) on what got done in every project, up to 16 terminals in a tab, saved layouts, conversations that resume after a
 restart, broadcasting a prompt to several agents, four themes, and a shortcut for
 [almost everything](docs/guide.md#shortcuts).
 

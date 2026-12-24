@@ -54,7 +54,7 @@ pub struct Changes {
 
 const MAX_PATCH: usize = 2 * 1024 * 1024;
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_with(dir, args, None)
 }
 
@@ -90,7 +90,7 @@ fn native(path: &str) -> PathBuf {
 }
 
 /// Every checkout of the repository with its branch. The main one comes first.
-fn checkouts(dir: &Path) -> Result<Vec<(PathBuf, Option<String>)>, String> {
+pub fn checkouts(dir: &Path) -> Result<Vec<(PathBuf, Option<String>)>, String> {
     let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
     for line in git(dir, &["worktree", "list", "--porcelain"])?.lines() {
         if let Some(path) = line.strip_prefix("worktree ") {

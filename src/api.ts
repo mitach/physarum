@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { Repo } from './report'
 import type { Used } from './spending'
 import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
 
@@ -40,9 +41,13 @@ export const api = {
   /** What a Claude conversation used from a moment on. */
   tokensUsed: (session: string, from: number) => invoke<Tokens>('tokens_used', { session, from: new Date(from).toISOString() }),
 
-  /** Stop Windows from going to sleep. */
   /** What Claude used on this PC from an ISO time on. */
   usageHistory: (days: number, from: string) => invoke<Used[]>('usage_history', { days, from }),
+  /** What was committed in the repositories these folders are in. Counting lines takes longer. */
+  workSince: (dirs: string[], from: number, countLines: boolean) => invoke<Repo[]>('work_since', { dirs, from, countLines }),
+  /** Save a page, show it in the browser, and return its path. */
+  openReport: (name: string, html: string) => invoke<string>('open_report', { name, html }),
+  /** Stop Windows from going to sleep. */
   keepAwake: (on: boolean) => invoke<void>('keep_awake', { on }),
 
   /** Null when the folder isn't a git repository with a commit. */

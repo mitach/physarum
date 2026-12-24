@@ -83,9 +83,32 @@ writeFileSync(join(claude, 'projects/demo/log.jsonl'), Array.from({ length: 30 }
   [['acme-web', 'claude-opus-5-6', 9], ['docs', 'claude-haiku-5-5', 2], ['mobile-app', 'claude-sonnet-5-6', 5]].map(([name, model, size], i) => {
     const weekend = [0, 6].includes(new Date(now - day * 1440 * min).getDay())
     const tokens = Math.round(size * (weekend ? 6000 : 30000) * (1 + Math.sin(day * 1.7 + i * 2) * 0.6))
-    return JSON.stringify({ type: 'assistant', timestamp: new Date(now - day * 1440 * min - i * min).toISOString(), cwd: `C:\\code\\${name}`, message: { id: `${day}-${i}`, model, usage: { input_tokens: tokens, output_tokens: Math.round(tokens / 5), cache_read_input_tokens: tokens * 11 } } })
+    return JSON.stringify({ type: 'assistant', timestamp: new Date(now - day * 1440 * min - i * min).toISOString(), cwd: join(dir, name), message: { id: `${day}-${i}`, model, usage: { input_tokens: tokens, output_tokens: Math.round(tokens / 5), cache_read_input_tokens: tokens * 11 } } })
   })
 ).flat().join('\n'))
+// Work of the last day, for the report.
+const commits = (cwd, list) => {
+  for (const [ago, subject, lines] of list) {
+    const date = new Date(now - ago * 60 * min).toISOString()
+    writeFileSync(join(cwd, `${subject.replace(/\W+/g, '-')}.ts`), 'line\n'.repeat(lines))
+    git(cwd, 'add', '-A')
+    execFileSync('git', ['-C', cwd, 'commit', '-qm', subject], { env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } })
+  }
+}
+const repo = (name) => {
+  const cwd = join(dir, name)
+  mkdirSync(cwd)
+  git(cwd, 'init', '-qb', 'main')
+  for (const [k, v] of [['user.name', 'Demo'], ['user.email', 'demo@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git(cwd, 'config', k, v)
+  return cwd
+}
+const mobile = repo('mobile-app')
+const docs = repo('docs')
+const reported = () => {
+  commits(project, [[13, 'Cache avatars for a day', 18], [10.5, 'Upgrade to Node 24', 64]])
+  commits(mobile, [[21, 'Remember the last open tab', 42], [15, 'Swipe to archive', 118], [14.2, 'Test swiping on small screens', 57], [6, 'Fix the crash without a network', 23]])
+  commits(docs, [[4, 'Explain team workspaces', 96]])
+}
 const seed = (more) => {
   rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   mkdirSync(data)
@@ -118,6 +141,15 @@ const shots = {
   }],
   plan: [{ cards: [...cards, jobCards[0]], job: { ...job, state: 'planning', asks: [{ id: 'p', kind: 'plan', text: 'First the database and the API, then the screens. Invites can be built next to the switcher. A tester goes through it all at the end.', tasks: planned }] } }, (page) => page.keyboard.press('Control+Shift+KeyH')],
   inbox: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyI')],
+  report: [{ cards: [
+    card('r1', 'Swipe to archive', 'done', { cwd: mobile, since: now - 14 * 60 * min, worked: 31 * min, said: 'Swiping a message to the left archives it, with an undo for five seconds. Tested on small and large screens.' }),
+    card('r2', 'The app crashes without a network', 'done', { cwd: mobile, since: now - 6 * 60 * min, worked: 12 * min, said: 'The start screen no longer waits for the server.' }),
+    ...cards.map((c) => (c.id === 'c8' ? { ...c, since: now - 13 * 60 * min, said: 'Avatars load from the cache for a day, and at once after a change.' } : c.id === 'c7' ? { ...c, since: now - 10.5 * 60 * min } : c))
+  ] }, async (page) => {
+    reported()
+    await page.getByRole('navigation', { name: 'Main' }).getByLabel('Report').click()
+    await page.locator('.project-report').first().waitFor()
+  }],
   chores: [{ chores: [['Update the packages', 'week', true, 3], ['Look for bugs in recent changes', 'workday', true, 1], ['Check the documentation against the code', 'month', false, 8]].map(([text, every, start, days], i) => ({ id: `k${i}`, cwd: project, text, every, time: '08:00', start, mayCommit: true, on: i < 2, next: nextDue(every, '08:00', now), last: days < 7 ? nextDue(every, '08:00', now - 8 * 1440 * min) : undefined })) }, async (page) => {
     await page.getByLabel('Main menu').click()
     await page.getByRole('menuitem', { name: 'Chores' }).click()

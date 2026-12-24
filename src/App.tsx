@@ -20,6 +20,7 @@ import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
 import { ChoresDialog } from './components/ChoresDialog'
 import { Inbox } from './components/Inbox'
+import { ReportDialog } from './components/ReportDialog'
 import { UsageDialog } from './components/UsageDialog'
 import { TeamDialog } from './components/TeamDialog'
 import { TemplatesDialog } from './components/TemplatesDialog'
@@ -123,6 +124,7 @@ export function App() {
       {dialog === 'team' && <TeamDialog />}
       {dialog === 'inbox' && <Inbox />}
       {dialog === 'chores' && <ChoresDialog />}
+      {dialog === 'report' && <ReportDialog />}
       {dialog === 'usage' && <UsageDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
