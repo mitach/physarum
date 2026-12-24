@@ -5,7 +5,7 @@
 <p align="center">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-f2c14e?style=flat-square&labelColor=141816">
   <img alt="Built with Tauri and Rust" src="https://img.shields.io/badge/Tauri%202-Rust-e08a63?style=flat-square&labelColor=141816">
-  <img alt="Installer about 1.5 MB" src="https://img.shields.io/badge/installer-1.5%20MB-8ccf8e?style=flat-square&labelColor=141816">
+  <img alt="Installer about 1.7 MB" src="https://img.shields.io/badge/installer-1.7%20MB-8ccf8e?style=flat-square&labelColor=141816">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-86b6e8?style=flat-square&labelColor=141816">
 </p>
 
@@ -49,6 +49,18 @@ nothing reaches your branch until you merge it.
       <img src="docs/images/inbox.png" alt="The inbox with everything that waits for you">
       <h3>One inbox for everything</h3>
       Questions, permission requests, failed checks and finished work from all your projects in one list. Answer without hunting through terminals.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/chores.png" alt="Chores that come back every week or month">
+      <h3>Chores that do themselves</h3>
+      Update packages every Monday, look for bugs every morning. Physarum starts an agent when it is time, and you review what it did.
+    </td>
+    <td valign="top">
+      <img src="docs/images/usage.png" alt="Tokens used per day, by project and by model">
+      <h3>See what it uses</h3>
+      Claude's tokens by day, project and model, counted from the logs on your own PC.
     </td>
   </tr>
 </table>
@@ -104,6 +116,7 @@ flowchart LR
 | Status | `src-tauri/src/hooks.rs` | Claude reports through hooks, passed with `--settings`. Others count as finished when their output pauses. |
 | Agent tools | `src-tauri/src/mcp.rs` | What an agent may do here depends on its key: add tasks, work in a team, or lead. |
 | Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs a lead's plan, keeps clashing tasks apart, and carries messages. |
+| Chores | `src/chores.ts`, `src/caretaker.ts` | Goes by the calendar. What came due while the app was closed runs once when it opens. |
 | Worktrees | `src-tauri/src/worktree.rs` | Creates, compares, merges and removes each agent's copy. |
 
 ## Develop

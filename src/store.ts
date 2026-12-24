@@ -341,6 +341,13 @@ export const actions = {
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
       const pane = await preparePane(agentId, card.base ?? card.cwd, isolate)
+      const now = get()
+      const wanted = now.cards.some((c) => c.id === card.id) && (!card.job || card.lead || (now.job?.id === card.job && now.job?.state === 'working'))
+      if (!wanted) {
+        // Removed, or its job paused or ended, while the worktree was made.
+        if (pane.worktree) void api.removeWorktree(card.base ?? card.cwd, pane.worktree.branch, false).catch(() => {})
+        return undefined
+      }
       const filesDir = card.files?.[0]?.replace(/\\[^\\]+$/, '')
       actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit, mayEdit, team }, promptFor(card) + note, quiet)
       return undefined
@@ -718,6 +725,7 @@ export async function hydrate(): Promise<void> {
     set({ night: { ...night, ended: last, reason: 'closed', resting: {} } })
   }
 
+  if (get().job?.combined === 'running') set((s) => ({ job: s.job && { ...s.job, combined: undefined } }))
   const { job } = get()
   if (job && job.state !== 'paused' && job.state !== 'ready') {
     const held = (saved?.cards ?? []).filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)

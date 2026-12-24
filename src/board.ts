@@ -65,6 +65,7 @@ export function tell(card: Card, text: string, restart = false): string | null {
     if (s.activity[pane!.id] === 'needs-input') return 'Its agent is asking the user something that only they can answer.'
     const problem = obstacle(pane!.id)
     if (problem) return problem.text
+    if (session.isDrafting) return 'Someone is typing in its terminal. Try again in a moment.'
     session.submit(text)
   } else {
     // Only Claude panes resume their conversation. Others need to hear about the task again.

@@ -38,7 +38,16 @@ export function setUpSoon(urgent: boolean, run: () => void): () => void {
   const entry = { urgent, run }
   upcoming.push(entry)
   // A frame first, so that everything around the terminals is already there.
-  timer ??= setTimeout(() => requestAnimationFrame(() => (timer = setTimeout(setUpNext))))
+  // There may be none while the screen is off or locked, so it isn't waited for long.
+  timer ??= setTimeout(() => {
+    const go = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      timer = setTimeout(setUpNext)
+    }
+    const frame = requestAnimationFrame(go)
+    timer = setTimeout(go, 500)
+  })
   return () => {
     if (upcoming.includes(entry)) upcoming.splice(upcoming.indexOf(entry), 1)
   }
@@ -74,8 +83,8 @@ export class TerminalSession {
   private agentQuit = false
   private dead = false
   private starting = true
-  /** Someone has typed something without sending it. */
-  private drafting = false
+  /** How much someone has typed without sending it. */
+  private drafted = 0
   private pasting = false
   /** Keys pressed while a message is being sent. They would end up inside it. */
   private late: string[] | null = null
@@ -142,7 +151,7 @@ export class TerminalSession {
   }
   /** Sending a message now would send what someone is typing along with it. */
   get isDrafting(): boolean {
-    return this.drafting
+    return this.drafted > 0
   }
 
   private input(data: string): void {
@@ -153,8 +162,10 @@ export class TerminalSession {
 
   private noticeTyping(data: string): void {
     // Enter sends it, and Ctrl+C, Ctrl+U and Esc clear it. Other sequences are keys such as arrows.
-    if (/^[\r\x03\x15\x1b]$/.test(data)) this.drafting = false
-    else if (!data.startsWith('\x1b') || data.startsWith('\x1b[200~')) this.drafting = true
+    if (/^[\r\x03\x15\x1b]$/.test(data)) this.drafted = 0
+    else if (data === '\x7f') this.drafted = Math.max(0, this.drafted - 1)
+    // A key pressed at a question answers it, and leaves nothing behind.
+    else if ((!data.startsWith('\x1b') || data.startsWith('\x1b[200~')) && useStore.getState().activity[this.paneId] !== 'needs-input') this.drafted += [...data].length
   }
 
   /** The last lines on the screen, as plain text. */
@@ -204,7 +215,9 @@ export class TerminalSession {
       // Questions at startup, such as whether to trust the folder, aren't reported.
       if (sent && this.reports) {
         setTimeout(() => {
-          if (!this.disposed && !useStore.getState().activity[this.paneId]) actions.followCard(this.paneId, 'needs-input')
+          if (!this.disposed && !useStore.getState().activity[this.paneId]) {
+            actions.setActivity(this.paneId, 'needs-input')
+          }
         }, BEGIN_MS)
       }
     } catch (e) {

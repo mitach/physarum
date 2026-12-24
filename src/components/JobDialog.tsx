@@ -47,6 +47,8 @@ function Limits({ value, onChange }: { value: JobLimits; onChange: (change: Part
   )
 }
 
+const doneFor = (cwd?: string) => useStore.getState().doneMeans[projectKey(cwd ?? '')] ?? ''
+
 /** Kept while you look at something else. */
 let draft = ''
 
@@ -61,7 +63,7 @@ function Setup() {
   const [limits, setLimits] = useState<JobLimits>({ level: 'key', atOnce: 3, mayCommit: true, mayEdit: false, debate: false, compete: false, tryIt: false })
   const [error, setError] = useState('')
   const lessons = useStore((s) => s.lessons[projectKey(cwd ?? '')] ?? '')
-  const [done, setDone] = useState(() => useStore.getState().doneMeans[projectKey(cwd ?? '')] ?? '')
+  const [done, setDone] = useState(() => doneFor(cwd))
   const busy = useStore((s) => s.busy !== null)
   const set = (change: Partial<JobLimits>) => setLimits({ ...limits, ...change })
   const names = agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)
@@ -80,7 +82,7 @@ function Setup() {
       <div className="fields">
         {projects.length > 1 && (
           <label><span>Project</span>
-            <select value={cwd} onChange={(e) => setCwd(e.target.value)}>{projects.map((p) => <option key={p} value={p} title={p}>{folderName(p)}</option>)}</select>
+            <select value={cwd} onChange={(e) => { if (done === doneFor(cwd)) setDone(doneFor(e.target.value)); setCwd(e.target.value) }}>{projects.map((p) => <option key={p} value={p} title={p}>{folderName(p)}</option>)}</select>
           </label>
         )}
         <label><span>Lead</span><select value={agentId} onChange={(e) => setAgentId(e.target.value)}>{names}</select></label>
@@ -170,30 +172,35 @@ function Running({ job }: { job: Job }) {
   const state = useStore()
   const card = state.cards.find((c) => c.id === job.id)
   const tasks = tasksOf(state.cards, job)
+  const counted = tasks.filter((c) => !c.lost)
   const [message, setMessage] = useState('')
   const [limits, setLimits] = useState<Partial<JobLimits>>({})
-  const done = tasks.filter((c) => c.stage === 'done').length
+  const done = counted.filter((c) => c.stage === 'done').length
   const chat = card?.pane && paneOf(state, card.pane.id)
-  const over = (job.why === 'time' && job.minutes === (limits.minutes ?? job.minutes)) || (job.why === 'tokens' && job.maxTokens === (limits.maxTokens ?? job.maxTokens))
+  const next = { ...job, ...limits }
+  const over = (job.why === 'time' && next.minutes === job.minutes) || (job.why === 'tokens' && next.maxTokens === job.maxTokens)
   return (
     <>
       <h1 title={card?.text}>{card ? cardTitle(card) : 'The job'}</h1>
       <div className="job-head">
         <span className="job-state">{STATE[job.state]}</span>
-        {tasks.length > 0 && <progress aria-label="Tasks accepted" max={tasks.length} value={done} />}
+        {counted.length > 0 && <progress aria-label="Tasks accepted" max={counted.length} value={done} />}
         <span>
-          {tasks.length > 0 && `${done} of ${tasks.length} tasks accepted, `}{duration(job.time)}{job.minutes && ` of ${job.minutes} min`}{job.tokens > 0 && `, ${shortCount(job.tokens)}${job.maxTokens ? ` of ${shortCount(job.maxTokens)}` : ''} Claude tokens`}
+          {counted.length > 0 && `${done} of ${counted.length} tasks accepted, `}{duration(job.time)}{job.minutes && ` of ${job.minutes} min`}{job.tokens > 0 && `, ${shortCount(job.tokens)}${job.maxTokens ? ` of ${shortCount(job.maxTokens)}` : ''} Claude tokens`}
         </span>
       </div>
       {tasks.length > 0 && <JobMap job={job} tasks={tasks} />}
       <div className="job-parts"><div>
+      {job.asks.map((a) => <Request key={a.id} ask={a} />)}
       {job.state === 'paused' && (
         <section className="night-group">
           <p>{WHY[job.why ?? 'you']} {over && 'Raise the limit to go on.'}</p>
-          <div className="fields"><Limits value={{ ...job, ...limits }} onChange={(change) => setLimits({ ...limits, ...change })} /></div>
+          <details open={job.why === 'time' || job.why === 'tokens'}>
+            <summary>Change its limits</summary>
+            <div className="fields"><Limits value={{ ...job, ...limits }} onChange={(change) => setLimits({ ...limits, ...change })} /></div>
+          </details>
         </section>
       )}
-      {job.asks.map((a) => <Request key={a.id} ask={a} />)}
       {job.state === 'ready' && card && (
         <section className="night-group">
           {card.said && <blockquote>{card.said}</blockquote>}
@@ -268,7 +275,8 @@ function Task({ card, job }: { card: Card; job: Job }) {
   const held = clashing(state.cards, card)
   const asking = card.pane && state.activity[card.pane.id] === 'needs-input'
   const text =
-    card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : held.length ? `Waits for ${held.join(', ')}, same files` : job.level === 'steps' ? 'Ready to start' : 'Next')
+    card.lost ? `Thrown away, ${card.rival} was kept`
+    : card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : held.length ? `Waits for ${held.join(', ')}, same files` : job.level === 'steps' ? 'Ready to start' : 'Next')
     : card.stage === 'working' ? 'Being worked on'
     : card.stage === 'waiting' ? (asking ? 'Needs your permission' : 'Stopped')
     : card.stage === 'review' ? 'The lead reviews it'

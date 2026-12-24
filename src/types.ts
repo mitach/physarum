@@ -97,6 +97,8 @@ export interface Card {
   touches?: string[]
   /** The other attempt at the same task of a job. */
   rival?: string
+  /** The other attempt was kept. */
+  lost?: boolean
   /** How many messages its agent has sent to others. */
   sent?: number
   /** The folder whose branch this starts from and is merged into. Unset means the project. */

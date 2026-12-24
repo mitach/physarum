@@ -8,7 +8,9 @@
 - [The lead](#the-lead)
 - [Your team](#your-team)
 - [Overnight](#overnight)
+- [Chores](#chores)
 - [The inbox](#the-inbox)
+- [Usage](#usage)
 - [Themes](#themes)
 - [Shortcuts](#shortcuts)
 
@@ -86,6 +88,18 @@ first, choose how much the lead may decide, and merge the result yourself.
 - **Decisions** are kept with their time and reason, and stay on the job's card afterwards.
 - **Limits.** Pause it at any time, or have it pause after a set time or number of tokens.
 
+- **Going away?** Let the lead go on without you until a time you set. It then decides
+  alone, also about changes to the plan, and the PC stays awake.
+- **It learns.** What a lead finds out about a project, such as how to run its tests, is
+  given to the next one. You can read and change it when you start a job.
+
+Three options take more care, for more tokens:
+
+- **Question the plan.** A second agent looks for holes in it before you see it.
+- **Let agents compete.** Two agents do an important task, and the lead keeps the better
+  result.
+- **Try the result.** Someone has to start it and use it before the job can end.
+
 A lead can't edit files, and it can't answer an agent's permission questions for you.
 
 ## Your team
@@ -105,11 +119,27 @@ worktree, and ends with a summary. It keeps the PC awake, gives an agent one try
 failed checks, and waits out usage limits. It never merges, and never answers an agent's
 questions for you: that task waits while the others go on.
 
+## Chores
+
+Work a project needs again and again, such as updating packages or fixing tests that fail
+now and then. Pick how often and when. Physarum then adds it to the board, or starts an
+agent for it right away in its own worktree if you allow that. You review the result like
+any other task. A chore that finds nothing to do puts itself away.
+
+Physarum has to be open. A chore that came due while it was closed runs once when you open
+it. A chore isn't added again while its last one is still open.
+
 ## The inbox
 
 Everything that waits for you, in every project: questions from the lead, agents that ask
 for permission, failed checks and finished work. Answer the lead right there, or peek at
 an agent's terminal before you go to it.
+
+## Usage
+
+The tokens Claude used on this PC in the last 7 or 30 days, by day, project and model. They
+come from the logs Claude keeps, so they include what you did outside Physarum. Those read
+again from the cache are left out, since they cost far less. Other agents keep no count.
 
 ## Themes
 

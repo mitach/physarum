@@ -11,8 +11,8 @@ const GAP = 14
 const ENDS = 60
 const PAD = 14
 
-type Look = 'waits' | 'next' | 'working' | 'asks' | 'review' | 'done'
-const ICON: Record<Look, IconName> = { waits: 'clock', next: 'play', working: 'spark', asks: 'bell', review: 'eye', done: 'check' }
+type Look = 'waits' | 'next' | 'working' | 'asks' | 'review' | 'done' | 'lost'
+const ICON: Record<Look, IconName> = { waits: 'clock', next: 'play', working: 'spark', asks: 'bell', review: 'eye', done: 'check', lost: 'close' }
 
 /** The job as a living network: it grows from the lead through the tasks into the branch. */
 export function JobMap({ job, tasks }: { job: Job; tasks: Card[] }) {
@@ -28,7 +28,8 @@ export function JobMap({ job, tasks }: { job: Job; tasks: Card[] }) {
   const middle = height / 2
   const at = new Map(spots.map((s) => [s.id, { x: PAD + ENDS + (s.col - 1) * step, y: middle + s.row * (HEIGHT + GAP) }]))
   const look = (c: Card): Look =>
-    c.stage === 'done' ? 'done'
+    c.lost ? 'lost'
+    : c.stage === 'done' ? 'done'
     : c.stage === 'review' ? 'review'
     : c.stage === 'waiting' ? 'asks'
     : c.stage === 'working' ? 'working'
@@ -38,11 +39,11 @@ export function JobMap({ job, tasks }: { job: Job; tasks: Card[] }) {
     const to = at.get(t.task!)!
     const from = (t.needs ?? []).filter((n) => at.has(n))
     const mood = look(t)
-    const lit = mood === 'done' ? 'fed' : mood === 'waits' || mood === 'next' ? '' : 'live'
+    const lit = mood === 'done' ? 'fed' : mood === 'waits' || mood === 'next' || mood === 'lost' ? '' : 'live'
     const into = from.length
       ? from.map((n) => ({ key: `${n}-${t.task}`, d: vein(at.get(n)!.x + WIDTH, at.get(n)!.y, to.x, to.y, n + t.task), mood: lit }))
       : [{ key: `lead-${t.task}`, d: vein(PAD + 40, middle, to.x, to.y, t.task!), mood: lit }]
-    return needed.has(t.task!) ? into : [...into, { key: `${t.task}-end`, d: vein(to.x + WIDTH, to.y, width - PAD - 40, middle, t.task!), mood: mood === 'done' ? 'fed' : '' }]
+    return needed.has(t.task!) || mood === 'lost' ? into : [...into, { key: `${t.task}-end`, d: vein(to.x + WIDTH, to.y, width - PAD - 40, middle, t.task!), mood: mood === 'done' ? 'fed' : '' }]
   })
   const still = job.state === 'paused'
   return (

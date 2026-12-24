@@ -99,7 +99,8 @@ export function sandbox() {
         .sort((a, b) => a.at - b.at),
     state: () => JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')),
     launch: (env) => start(data, { FAKE_AGENT_LOGS: logs, ...env }),
-    clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    // WebView2 can write to its cache for a while after it has closed.
+    clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 }
 

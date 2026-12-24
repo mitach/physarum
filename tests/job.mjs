@@ -31,7 +31,7 @@ export function leader(box, getPage) {
   const lead = () => box.agents().filter((a) => /You lead a job|\[Physarum\] The job was paused/.test(a.log)).map((a) => a.log).join('')
   const type = async (text) => {
     await shut()
-    await getPage().locator('.pane', { hasText: 'Lead' }).locator('.term').click()
+    await getPage().locator('.pane', { hasText: 'Lead' }).last().locator('.term').click()
     await getPage().keyboard.type(text)
   }
   /** Have the lead use a tool, and return what it was told. */

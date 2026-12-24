@@ -201,6 +201,7 @@ summary:hover { color: var(--text); }
 .map-task.asks { border-color: var(--signal); }
 .map-task.asks small, .map-task.asks .ico { color: var(--signal); }
 .map-task.done small, .map-task.done .ico { color: var(--ok); }
+.map-task.lost { border-style: dashed; color: var(--dim); text-decoration: line-through; }
 .job-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; color: var(--dim); }
 .job-head progress { flex: 1 1 120px; height: 5px; border: 0; border-radius: 3px; overflow: hidden; background: var(--hover); }
 .job-head progress::-webkit-progress-bar { background: var(--hover); }

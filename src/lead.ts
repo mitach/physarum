@@ -47,7 +47,7 @@ function extras(j: Job): string {
     j.debate && 'When you propose the plan, a second agent questions it first. You hear what it says, improve the plan where it is right, and propose it again.',
     j.compete && 'For a task that is hard or decides a lot, set compete to true. Two agents then do it apart from each other, as T1 and T1b. Review both when both are finished, and accept the better one. The other is thrown away. This costs twice the tokens, so use it once or twice at most.',
     j.tryIt && 'Before you finish, have a last task start the result and use it the way the user would, with the usual cases and a few odd ones. It fixes what is small and reports the rest. Then say in finish_job, as tried, what was tried and what happened.',
-    'In finish_job, add as learned what would have saved you time in this project: how to run or test it, where things are, traps. A few short lines, only what holds beyond this job.',
+    'In finish_job, add as learned what would have saved you time in this project: how to run or test it, where things are, traps. A few short lines, only about the project itself and only what holds beyond this job. Nothing about Physarum, its tools or how this job went.',
     lessons && `Earlier leads learned this about the project. It may be out of date:\n${lessons}`
   ].filter(Boolean).join('\n\n')
 }
@@ -128,6 +128,18 @@ export function pauseJob(reason: Job['why']): void {
     if (pane && (s.activity[pane] === 'working' || s.status[pane] === 'working')) TerminalSession.forPane(pane)?.interrupt()
   }
   change({ state: 'paused', before: j.state, why: reason, held })
+  // One that was only just started hasn't begun yet, and has to be caught when it does.
+  const early = held.filter((id) => !get().activity[s.cards.find((c) => c.id === id)?.pane?.id ?? ''])
+  const until = Date.now() + 20_000
+  const timer = setInterval(() => {
+    if (!early.length || Date.now() > until || job()?.id !== j.id || job()?.state !== 'paused') return clearInterval(timer)
+    for (const id of [...early]) {
+      const pane = get().cards.find((c) => c.id === id)?.pane?.id
+      if (!pane || get().activity[pane] !== 'working') continue
+      TerminalSession.forPane(pane)?.interrupt()
+      early.splice(early.indexOf(id), 1)
+    }
+  }, 300)
   note(reason === 'you' ? 'Paused' : `Paused: ${WHY[reason!]}`)
   if (reason !== 'you' && reason !== 'closed') alert({ kind: 'waiting', title: 'The job is paused', body: WHY[reason!], open: 'job' })
 }
@@ -144,18 +156,20 @@ export const WHY: Record<NonNullable<Job['why']>, string> = {
 export function resumeJob(limits: Partial<JobLimits> = {}): void {
   const j = job()
   if (j?.state !== 'paused') return
+  // Only Claude knows what it was doing before the app was closed.
+  const anew = (card?: Card) => j.why === 'closed' && !!card?.pane && !card.pane.sessionId
   change({ ...limits, state: j.before ?? 'working', before: undefined, why: undefined, held: [] })
   note('Continued')
   actions.patchCard(j.id, { stage: 'working' })
   for (const id of j.held) {
     const card = get().cards.find((c) => c.id === id)
-    if (card?.stage === 'waiting' && !(card.pane && get().activity[card.pane.id] === 'needs-input')) tell(card, 'Continue with your task where you left off.')
+    if (card?.stage === 'waiting' && !(card.pane && get().activity[card.pane.id] === 'needs-input')) tell(card, 'Continue with your task where you left off.', anew(card))
   }
   const text = 'The job was paused and continues now. Call get_job if you are unsure where things stand, and go on.'
   const card = jobCard()
-  if (!card?.pane || TerminalSession.forPane(card.pane.id)?.hasAgent) return news(text)
+  if (!card?.pane || (!anew(card) && TerminalSession.forPane(card.pane.id)?.hasAgent)) return news(text)
   // Claude knows its conversation when it starts again. Others begin anew.
-  tell(card, card.pane.sessionId ? `[Physarum] ${text}` : `${intro(job()!, card.text)}\n\nThis job is already under way. ${text}`)
+  if (tell(card, card.pane.sessionId ? `[Physarum] ${text}` : `${intro(job()!, card.text)}\n\nThis job is already under way. ${text}`, anew(card))) news(text)
 }
 
 /** The decisions in a job, as text to keep. */
@@ -209,8 +223,10 @@ function addTasks(list: PlannedTask[]): void {
 }
 
 function applyChange({ add, change: changed, drop }: PlanChange): void {
-  const gone = tasks().filter((c) => (drop.includes(c.task!) || drop.includes(c.rival!)) && c.stage === 'todo')
+  // Without the task itself, its second attempt goes too. The other way round, the task stays.
+  const gone = tasks().filter((c) => (drop.includes(c.task!) || (c.task === `${c.rival}b` && drop.includes(c.rival!))) && c.stage === 'todo')
   actions.deleteCards(gone.map((c) => c.id))
+  for (const c of tasks()) if (c.rival && !tasks().some((x) => x.task === c.rival)) actions.patchCard(c.id, { rival: undefined })
   for (const t of changed) {
     for (const card of tasks().filter((c) => (c.task === t.id || c.rival === t.id) && c.stage === 'todo')) actions.patchCard(card.id, { text: taskText(t), needs: t.after, ...assigned(t, job()!) })
   }
@@ -237,7 +253,8 @@ export async function decide(a: Ask, yes: boolean, comment = '', edited?: Planne
     const ids = new Set(kept.map((t) => t.id))
     answered(a)
     addTasks(kept.map((t) => ({ ...t, after: t.after.filter((id) => ids.has(id)) })))
-    change({ state: job()!.state === 'planning' ? 'working' : job()!.state })
+    // Approved during a pause, the work begins when that is over.
+    change(job()!.state === 'paused' ? { before: 'working' } : { state: 'working' })
     note(`You approved a plan with ${kept.length} ${kept.length === 1 ? 'task' : 'tasks'}`, 'you')
     const same = JSON.stringify(kept) === JSON.stringify(a.tasks)
     return news(`The user approved the plan${same ? '' : ' with changes, which get_job shows'}. Tasks are starting.${said}`)
@@ -273,7 +290,8 @@ const find = (id: unknown): Card => {
 
 const stateOf = (card: Card): string => {
   const waits = missing(get().cards, card)
-  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || levelOf(job()!) === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
+  if (card.lost) return `thrown away, because ${card.rival} was kept`
+  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || (levelOf(job()!) === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free')
   if (card.stage === 'waiting') return card.pane && get().activity[card.pane.id] === 'needs-input' ? 'asks the user for permission' : 'stopped before it was done'
   return { working: 'being worked on', review: 'finished, waits for your review', done: 'accepted' }[card.stage]
 }
@@ -316,15 +334,21 @@ async function accept(id: string, why: string): Promise<string> {
   const rival = card.rival && tasks().find((c) => c.task === card.rival && c.stage !== 'done')
   if (rival) {
     actions.noteOnCard(rival.id, `${id} was kept instead`)
+    actions.patchCard(rival.id, { lost: true })
     actions.moveCard(rival.id, 'done')
     if (rival.pane?.worktree) void discard(rival, rival.pane.worktree.branch, rival.pane.worktree.path, j.dir, true)
   }
+  // Reports about them that weren't read yet are out of date now.
+  const settled = [card, rival].flatMap((c) => (c ? [`${c.task} "`] : []))
+  change({ news: job()!.news.filter((n) => !settled.some((s) => n.startsWith(s))) })
   const left = tasks().filter((c) => c.stage !== 'done')
   if (found?.ahead) void checkCombined(id, j)
   return [
     found?.ahead ? 'Merged into the job\'s branch.' : 'It changed no files, so there was nothing to merge.',
-    left.length ? `${left.length} ${left.length === 1 ? 'task is' : 'tasks are'} left.` : 'That was the last task. Call finish_job if the goal is met, or change_plan if something is missing.'
-  ].join(' ')
+    rival && `The other attempt, ${rival.task}, is closed and thrown away. There is nothing left to do about it.`,
+    left.length ? `${left.length} ${left.length === 1 ? 'task is' : 'tasks are'} left.` : 'That was the last task. Call finish_job if the goal is met, or change_plan if something is missing.',
+    left.some((c) => c.stage === 'todo') && 'Tasks that waited for this one start by themselves.'
+  ].filter(Boolean).join(' ')
 }
 
 /** Close an accepted task's agent and remove its copy of the project. */
@@ -362,9 +386,10 @@ async function question(j: Job, summary: string, plan: PlannedTask[]): Promise<v
     'Another agent has planned the job below. Find what is wrong with the plan before anyone starts. Read the project where you need to.',
     'Look for: parts of the goal that no task covers, wrong assumptions about the project, tasks in the wrong order or that change the same files, a simpler way, and risks nobody mentions.',
     'List only what matters, most important first, each with what to do instead. At most 8 points. If the plan is good, say so in one sentence.',
+    j.compete ? 'Two agents do a task marked "two attempts", and the better result is kept. The user has allowed that, and it needs no other tasks.' : '',
     `\nThe goal:\n${jobCard()?.text ?? ''}`,
-    `\nThe plan: ${summary}\n${plan.map((t) => `- ${t.id} ${t.title}${t.after.length ? ` (after ${t.after.join(', ')})` : ''}: ${short(t.details, 800)}`).join('\n')}`
-  ].join('\n')
+    `\nThe plan: ${summary}\n${plan.map((t) => `- ${t.id} ${t.title}${t.after.length ? ` (after ${t.after.join(', ')})` : ''}${t.compete && j.compete ? ' (two attempts)' : ''}: ${short(t.details, 800)}`).join('\n')}`
+  ].filter(Boolean).join('\n')
   const { ok, output } = await api.runReview(run, j.dir, agent.command, prompt).catch((e) => ({ ok: false, output: String(e) }))
   if (questioning === run) questioning = ''
   if (job()?.id !== j.id) return
@@ -421,7 +446,7 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
 
   async review_task({ id }) {
     const card = find(id)
-    if (card.stage === 'done') throw `${id} was already accepted.`
+    if (card.stage === 'done') throw card.lost ? `${id} was thrown away, because ${card.rival} was kept.` : `${id} was already accepted.`
     if (card.stage !== 'review') throw `${id} isn't finished: ${stateOf(card)}.`
     const own = card.pane?.worktree
     const { patch, truncated } = own ? await api.listChanges(job()!.dir, own.branch) : { patch: '', truncated: false }

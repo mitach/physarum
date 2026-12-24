@@ -9,9 +9,9 @@ export function nextTime(time: string, now: number): number {
   return at.getTime()
 }
 
-/** The chosen tasks, and others that were started that night, such as from an agent's queue. */
+/** The chosen tasks, and others that were started that night, such as from an agent's queue. A job and chores go their own way. */
 export const ofNight = (cards: Card[], night: Night): Card[] =>
-  cards.filter((c) => night.cards.includes(c.id) || ((c.started ?? 0) >= night.started && (c.started ?? 0) <= (night.ended ?? Infinity)))
+  cards.filter((c) => night.cards.includes(c.id) || (!c.job && !c.chore && (c.started ?? 0) >= night.started && (c.started ?? 0) <= (night.ended ?? Infinity)))
 
 export type Outcome = 'ready' | 'you' | 'blocked' | 'working' | 'todo' | 'done'
 
