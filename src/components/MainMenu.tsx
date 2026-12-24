@@ -34,6 +34,7 @@ export function openMainMenu(e: MouseEvent): void {
           item('add-codex', 'spark', 'Codex'),
           item('add-isolated', 'branch', 'Claude in its own worktree'),
           item('add-shell', 'terminal', 'Terminal'),
+          item('add-browser', 'globe', 'Browser'),
           item('split-right', 'splitRight', 'Terminal to the right'),
           item('split-down', 'splitDown', 'Terminal below')
         ])

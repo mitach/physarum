@@ -26,6 +26,8 @@ export interface Pane {
   agentId: string
   cwd: string
   title?: string
+  /** The web page it shows instead of a terminal. Empty before one was chosen. */
+  url?: string
   /** Which shell a terminal pane runs. Unset follows the default. */
   shell?: string
   /** Claude conversation id, so the pane can resume after a restart. */
@@ -355,6 +357,8 @@ export interface SavedState {
   job: Job | null
   /** Where to announce what. */
   alerts: Record<AlertKind, { pc: boolean; phone: boolean }>
+  /** away: only disturb the phone while nobody is at this PC. answers: do what is sent from it. */
+  phone: { away: boolean; answers: boolean }
 }
 
 export interface SpawnRequest {
@@ -383,7 +387,42 @@ export interface AgentEvent {
   type: 'working' | 'needs-input' | 'done' | 'idle' | 'failed' | 'blocked'
   sessionId?: string
   message?: string | null
+  /** What it wants to do, when that can be answered from the phone too. */
+  question?: Question | null
 }
+
+export interface Question {
+  id: number
+  tool: string
+  input: Record<string, unknown>
+}
+
+/** The connected phone, if there is one. */
+export interface PhoneLink {
+  bot: string | null
+  name: string | null
+}
+
+/** Something the user sent from the phone. */
+export interface Said {
+  text: string | null
+  button: string | null
+  /** The message it is about. */
+  about: number | null
+}
+
+export type Buttons = [label: string, data: string][][]
+
+/** Something that happened in a browser pane. */
+export interface PageEvent {
+  url: string | null
+  title: string | null
+  loading: boolean | null
+  popup: string | null
+  key: string | null
+}
+
+export interface Bounds { x: number; y: number; width: number; height: number }
 
 /** Raw terminal bytes, or a change in what the pane is running. */
 export type PaneOutput = ArrayBuffer | { shell: true } | { exit: number }

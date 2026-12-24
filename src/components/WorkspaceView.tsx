@@ -68,6 +68,7 @@ function DividerView({ divider: d, workspaceId, host }: { divider: Divider; work
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
         last.current = at(e)
+        useStore.setState({ dragging: true })
       }}
       onPointerMove={(e) => {
         if (last.current === null || !host.current) return
@@ -75,7 +76,10 @@ function DividerView({ divider: d, workspaceId, host }: { divider: Divider; work
         actions.resizeSplit(workspaceId, d.path, d.index, (at(e) - last.current) / total)
         last.current = at(e)
       }}
-      onLostPointerCapture={() => (last.current = null)}
+      onLostPointerCapture={() => {
+        last.current = null
+        useStore.setState({ dragging: false })
+      }}
     />
   )
 }

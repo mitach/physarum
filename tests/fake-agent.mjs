@@ -51,10 +51,25 @@ async function report(name, extra = {}) {
   if (!settings) return
   const [{ hooks: [{ url }] }] = JSON.parse(readFileSync(settings, 'utf8')).hooks[name]
   const headers = { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN }
-  await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, ...extra }) })
+  const reply = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, ...extra }) })
+  return (await reply.text()) || null
+}
+
+/** Asks like Claude does: the terminal and the hook can both answer, and the first one counts. */
+let open = null
+async function askFor(tool_name, tool_input) {
+  const inTerminal = new Promise((r) => (open = r))
+  const answer = await Promise.race([inTerminal, report('PermissionRequest', { tool_name, tool_input }).then((a) => a ?? inTerminal)])
+  open = null
+  appendFileSync(log, `answer:${answer}\n`)
+  if (!answer.includes('deny')) await report('PostToolUse', { tool_name, tool_input })
+  await report('Stop', { last_assistant_message: 'Went on.' })
 }
 
 function handle(line) {
+  if (open) return open(`terminal ${line}`)
+  // Typing something long takes too long, so LONG stands for it.
+  if (line.startsWith('ask ')) return void report('UserPromptSubmit').then(() => askFor(...JSON.parse(line.slice(4).replace('LONG', 'x'.repeat(3100)))))
   if (settings && line.trim()) {
     void report('UserPromptSubmit').then(() =>
       line.startsWith('limit') ? report('StopFailure', { error: 'rate_limit', last_assistant_message: 'Usage limit reached' })

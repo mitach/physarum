@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { Repo } from './report'
 import type { Used } from './spending'
-import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
+import type { AgentEvent, Bounds, Buttons, Conflict, PageEvent, PaneOutput, PhoneLink, Said, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
@@ -69,6 +69,36 @@ export const api = {
     invoke<{ ok: boolean; output: string }>('run_review', { id, cwd, command, prompt }),
   stopJob: (id: string) => void invoke('stop_job', { id }),
 
+  /** Open a page in a browser that lies over the window, hidden until it is placed. */
+  openPage: (id: string, url: string, bounds: Bounds) => invoke<void>('browser_open', { id, url, bounds }),
+  placePage: (id: string, bounds: Bounds, visible: boolean) => void invoke('browser_place', { id, bounds, visible }),
+  /** `to` is an address, back, forward or reload. */
+  goTo: (id: string, to: string) => void invoke('browser_go', { id, to }),
+  closePage: (id: string) => void invoke('browser_close', { id }),
+  onPageEvent: (cb: (id: string, event: PageEvent) => void) => void listen<[string, PageEvent]>('browser:event', ({ payload }) => cb(...payload)),
+  /** Take the keyboard back from a page. */
+  focusApp: () => void invoke('focus_app'),
+
+  phoneStatus: () => invoke<PhoneLink>('phone_status'),
+  /** Begin to connect a bot. Whoever sends it the code is linked. */
+  pairPhone: (token: string) => invoke<{ bot: string; code: string }>('phone_pair', { token }),
+  cancelPairing: () => void invoke('phone_cancel'),
+  unlinkPhone: () => invoke<void>('phone_unlink'),
+  /** Hear what is sent from the phone, and let Claude's questions be answered from there. */
+  hearPhone(on: boolean): void {
+    void invoke('phone_listen', { on })
+    void invoke('hold_questions', { on })
+  },
+  /** Returns the message's id. With `edit`, changes that message instead. */
+  sendToPhone: (text: string, buttons: Buttons = [], silent = false, edit?: number) => invoke<number>('phone_send', { text, buttons, silent, edit }),
+  onPhoneLinked: (cb: (link: PhoneLink) => void) => void listen<PhoneLink>('phone:linked', (e) => cb(e.payload)),
+  onPhoneFailed: (cb: (why: string) => void) => void listen<string>('phone:failed', (e) => cb(e.payload)),
+  onPhoneSaid: (cb: (said: Said) => void) => void listen<Said>('phone:said', (e) => cb(e.payload)),
+  /** False when the question isn't open any more. */
+  answerQuestion: (id: number, decision: object) => invoke<boolean>('answer_question', { id, decision }),
+  onQuestionAnswered: (cb: (id: number) => void) => void listen<number>('question:answered', (e) => cb(e.payload)),
+  idleSeconds: () => invoke<number>('idle_seconds'),
+
   readClipboard: () => invoke<string>('read_clipboard'),
   writeClipboard: (text: string) => void invoke('write_clipboard', { text }),
   openExternal: (url: string) => void invoke('open_external', { url }),
@@ -78,6 +108,8 @@ export const api = {
   minimize: () => void getCurrentWindow().minimize(),
   toggleMaximize: () => void getCurrentWindow().toggleMaximize(),
   close: () => void getCurrentWindow().close(),
-  /** Run `save` when the window is closing, then quit. */
-  onClosing: (save: () => Promise<void>) => void listen('app:closing', () => save().finally(() => invoke('quit')))
+  /** The window was asked to close. It does so by itself unless `quit` or `keepOpen` follows soon. */
+  onClosing: (cb: () => void) => void listen('app:closing', cb),
+  keepOpen: () => void invoke('keep_open'),
+  quit: () => void invoke('quit')
 }

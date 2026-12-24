@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { stayOpen, unfinished } from '../closing'
 import { projectKey, sameProject, shortCount } from '../cards'
 import { actions, activeWorkspace, agentFor, folderName, useStore } from '../store'
 import { Icon } from './Icon'
@@ -27,12 +28,14 @@ export function StatusBar() {
   const idle = agents.length - needs - working
   const here = cwd ? state.cards.filter((c) => sameProject(c.cwd, cwd)) : []
   const tokens = here.reduce((n, c) => n + (c.tokens ? c.tokens.input + c.tokens.output : 0), 0)
+  const left = state.closing === 'waiting' ? unfinished(state).length : 0
   const checks = cwd && state.checks[projectKey(cwd)]
   return (
     <footer className="statusbar" aria-label="Status">
       {cwd && <span title={cwd}><Icon name="folder" />{folderName(cwd)}</span>}
       {branch && <button title="Worktrees of this project" onClick={() => actions.open('worktrees')}><Icon name="branch" />{branch}</button>}
       <span className="grow" />
+      {state.closing === 'waiting' && <button className="needs" title="Click to keep Physarum open" onClick={stayOpen}><Icon name="clock" />{left ? `Closes when ${left} more ${left === 1 ? 'finishes' : 'finish'}` : 'Closing...'}</button>}
       {needs > 0 && <button className="needs" onClick={actions.focusAttention}><Icon name="bell" />{needs} {needs === 1 ? 'agent needs' : 'agents need'} you</button>}
       {working > 0 && <span style={{ '--agent': 'var(--info)' } as React.CSSProperties}><i className="dot" />{working} at work</span>}
       {idle > 0 && <span style={{ '--agent': 'var(--dim)' } as React.CSSProperties}><i className="dot quiet" />{idle} idle</span>}

@@ -4,9 +4,11 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
-import { alert } from './alerts'
+import { alert, alertPhone, type Alert } from './alerts'
+import { isLocal } from './address'
 import { api } from './api'
 import { cardTitle, currentCard } from './cards'
+import { askPhone } from './phone'
 import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
 import { terminalTheme } from './themes'
 import type { AgentEvent, PaneOutput } from './types'
@@ -91,6 +93,10 @@ export class TerminalSession {
   /** Keys pressed while a message is being sent. They would end up inside it. */
   private late: string[] | null = null
   private disposed = false
+  /** Counts up whenever the agent begins or stops something. */
+  private turn = 0
+  /** The last turn the phone was told about. */
+  private told = 0
   /** Bytes drawn that the process hasn't heard of. */
   private undone = 0
 
@@ -112,7 +118,7 @@ export class TerminalSession {
     })
     this.term.loadAddon(this.fit)
     this.term.loadAddon(this.search)
-    this.term.loadAddon(new WebLinksAddon((_e, url) => api.openExternal(url)))
+    this.term.loadAddon(new WebLinksAddon((e, url) => (isLocal(url) && !e.ctrlKey ? actions.browse(url, this.paneId) : api.openExternal(url))))
     this.term.open(host)
     this.term.attachCustomKeyEventHandler((e) => this.onKey(e))
     this.term.onData((data) => {
@@ -307,7 +313,10 @@ export class TerminalSession {
   private sawOutput(): void {
     const now = Date.now()
     if (now < this.ignoreUntil) return
-    if (!this.workingSince) this.workingSince = now
+    if (!this.workingSince) {
+      this.workingSince = now
+      this.turn++
+    }
     if (now - this.workingSince >= MIN_WORK_MS) actions.followCard(this.paneId, 'working')
     if (useStore.getState().status[this.paneId] !== 'attention') actions.setStatus(this.paneId, 'working')
     clearTimeout(this.quietTimer)
@@ -326,6 +335,14 @@ export class TerminalSession {
     const card = event.message && currentCard(useStore.getState().cards, this.paneId)
     // A lead sums up its job itself.
     if (card && card.stage !== 'done' && !card.lead) actions.patchCard(card.id, { said: event.message! })
+    // The same question is reported twice.
+    if (event.type !== 'needs-input' || useStore.getState().activity[this.paneId] !== 'needs-input') this.turn++
+    if (event.question) {
+      const { question } = event
+      // Told as a question, not as an alert about one.
+      this.told = this.turn
+      askPhone(this.paneId, question)
+    }
     actions.setActivity(this.paneId, event.type)
     if (event.type === 'working') actions.setStatus(this.paneId, 'working')
     else if (event.type === 'idle') actions.setStatus(this.paneId, 'quiet')
@@ -341,15 +358,29 @@ export class TerminalSession {
     if (this.dead) return
     const state = useStore.getState()
     const w = activeWorkspace(state)
-    if (document.hasFocus() && w?.focused === this.paneId) return actions.setStatus(this.paneId, 'quiet')
-    if (state.status[this.paneId] === 'attention') return
+    const about = this.about(kind)
+    const tell = about && this.told !== this.turn
+    this.told = this.turn
+    if ((document.hasFocus() && w?.focused === this.paneId) || state.status[this.paneId] === 'attention') {
+      if (state.status[this.paneId] !== 'attention') actions.setStatus(this.paneId, 'quiet')
+      if (tell) alertPhone(about)
+      return
+    }
     actions.setStatus(this.paneId, 'attention')
+    if (tell) alert(about)
+    else if (about) alert(about, false)
+  }
+
+  /** What to say about it, if it is an agent. */
+  private about(kind: 'waiting' | 'finished'): Alert | undefined {
+    const state = useStore.getState()
     const home = state.workspaces.find((x) => x.panes[this.paneId])
     const pane = home?.panes[this.paneId]
-    if (!home || !pane || !agentFor(state, pane).command) return
+    if (!home || !pane || !agentFor(state, pane).command) return undefined
     const card = currentCard(state.cards, this.paneId)
     const name = pane.title ?? paneName(state, pane)
-    alert({ kind, title: `${name} ${kind === 'finished' ? 'has finished' : 'needs you'}`, body: card && card.stage !== 'done' ? cardTitle(card) : home.name, open: this.paneId })
+    const { turn } = this
+    return { kind, title: `${name} ${kind === 'finished' ? 'has finished' : 'needs you'}`, body: card && card.stage !== 'done' ? cardTitle(card) : home.name, open: this.paneId, still: () => !this.disposed && this.turn === turn }
   }
 
   private exited(code: number): void {

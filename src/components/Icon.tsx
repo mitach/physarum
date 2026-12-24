@@ -47,6 +47,10 @@ const PATHS = {
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.4v3.4M8 5.2h.01',
   warn: 'M8 2.6l6 10.6H2zM8 6.6v3M8 11.4h.01',
   file: 'M4 2h5l3.2 3.2V14H4zM9 2v3.2h3.2',
+  globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c2 1.8 2.8 3.8 2.8 6S10 12.2 8 14c-2-1.8-2.8-3.8-2.8-6S6 3.8 8 2z',
+  back: 'M13 8H3M7 4L3 8l4 4',
+  phone: 'M5 1.8h6v12.4H5zM7.4 12h1.2',
+  outside: 'M7 3.5H3v9.5h9.5V9M9.5 2.8h3.7v3.7M13 3L7.5 8.5',
   arrow: 'M3 8h10M9 4l4 4-4 4'
 } as const
 

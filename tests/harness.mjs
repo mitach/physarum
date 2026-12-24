@@ -41,7 +41,10 @@ export async function start(data, env = {}) {
       /** Close the way a person does, so saving on exit is covered too. */
       async close() {
         if (child.exitCode !== null) return
-        await page.getByLabel('Close window').dispatchEvent('click')
+        // The window may be gone already, with only its process still on the way out.
+        await page.getByLabel('Close window').dispatchEvent('click').catch(() => {})
+        // It asks first while agents work.
+        await Promise.race([exited, page.getByRole('button', { name: 'Close now', exact: true }).click({ timeout: 8000 }).catch(() => {})])
         const done = await Promise.race([exited.then(() => true), sleep(8000)])
         if (!done) {
           child.kill()

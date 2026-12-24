@@ -29,6 +29,7 @@ export const COMMANDS: Command[] = [
   { id: 'add-codex', group: 'Panes', title: 'Add Codex pane', keys: 'Ctrl+Shift+KeyX', run: () => void actions.addPane('codex') },
   { id: 'add-isolated', group: 'Panes', title: 'Add Claude in its own worktree', keys: 'Ctrl+Shift+KeyD', run: () => void actions.addPane('claude', undefined, true) },
   { id: 'add-shell', group: 'Panes', title: 'Add terminal pane', keys: 'Ctrl+Shift+KeyS', run: () => void actions.addPane('shell') },
+  { id: 'add-browser', group: 'Panes', title: 'Add browser pane', keys: 'Ctrl+Shift+Digit9', run: () => void actions.addPane('browser', 'right') },
   { id: 'split-right', group: 'Panes', title: 'Split right with a terminal', keys: 'Ctrl+Shift+KeyE', run: () => void actions.addPane('shell', 'right') },
   { id: 'split-down', group: 'Panes', title: 'Split down with a terminal', keys: 'Ctrl+Shift+KeyO', run: () => void actions.addPane('shell', 'bottom') },
   { id: 'focus-left', group: 'Panes', title: 'Focus pane to the left', keys: 'Ctrl+Shift+ArrowLeft', run: () => actions.focusNeighbor('left') },
@@ -105,7 +106,7 @@ export const hint = (id: string) => {
 }
 
 const ICONS: Record<string, IconName> = {
-  launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
+  launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'add-browser': 'globe', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
   undo: 'undo', restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
   'full-board': 'grid', templates: 'template', team: 'team', inbox: 'bell', report: 'report', usage: 'chart', chores: 'chore', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
 }

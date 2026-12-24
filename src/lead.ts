@@ -194,8 +194,9 @@ export function endJob(): void {
 }
 
 const ask = (a: Omit<Ask, 'id'>) => {
-  change({ asks: [...job()!.asks, { ...a, id: crypto.randomUUID() }] })
-  alert({ kind: 'waiting', title: 'The lead needs you', body: short(a.text, 150), open: 'job' })
+  const asked: Ask = { ...a, id: crypto.randomUUID() }
+  change({ asks: [...job()!.asks, asked] })
+  alert({ kind: 'waiting', title: 'The lead needs you', body: short(a.text, 150), open: 'job', ask: asked, still: () => !!job()?.asks.some((x) => x.id === asked.id) })
 }
 const answered = (a: Ask) => change({ asks: job()!.asks.filter((x) => x.id !== a.id) })
 

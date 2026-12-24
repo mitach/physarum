@@ -77,6 +77,17 @@ export function tell(card: Card, text: string, restart = false): string | null {
   return null
 }
 
+/** Pass on what the user wrote elsewhere to an open agent. Returns why that isn't possible, or null. */
+export function remark(paneId: string, text: string): string | null {
+  const problem = obstacle(paneId)
+  if (problem) return problem.text
+  const session = TerminalSession.forPane(paneId)!
+  if (session.isDrafting) return 'Something is typed in its terminal but not sent yet, so this would end up in the middle of it.'
+  session.submit(text)
+  actions.followCard(paneId, 'working')
+  return null
+}
+
 function handOver(card: Card, paneId: string): boolean {
   if (!send(paneId, card.unsent ?? promptFor(card) + roleNote(useStore.getState().roles.find((r) => r.id === card.role)))) return false
   const now = Date.now()

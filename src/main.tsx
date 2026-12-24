@@ -8,16 +8,20 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { Crash } from './components/Crash'
 import { watchChores } from './caretaker'
+import { watchClosing } from './closing'
 import { watchJob } from './lead'
 import { watchNight } from './night'
+import { watchPhone } from './phone'
 import { watchCards } from './review'
 import { hydrate } from './store'
 
 // No StrictMode: its double mount would start every terminal process twice.
 createRoot(document.getElementById('root')!).render(<Crash><App /></Crash>)
 void hydrate().then(() => {
+  watchClosing()
   watchCards()
   watchNight()
   watchJob()
   watchChores()
+  watchPhone()
 })

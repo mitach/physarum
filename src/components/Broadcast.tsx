@@ -10,7 +10,7 @@ export function Broadcast() {
   // Overrides only: agents are included and shells excluded until you say otherwise.
   const [picked, setPicked] = useState<Record<string, boolean>>({})
   if (!w) return null
-  const panes = ids(w.tree).map((id) => {
+  const panes = ids(w.tree).filter((id) => w.panes[id].agentId !== 'browser').map((id) => {
     const agent = agentFor(state, w.panes[id])
     return { id, agent, name: w.panes[id].title ?? paneName(state, w.panes[id]), on: picked[id] ?? agent.command !== '' }
   })

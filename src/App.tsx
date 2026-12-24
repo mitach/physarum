@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Board, FullBoard } from './components/Board'
 import { Broadcast } from './components/Broadcast'
-import { ConfirmClose, Shortcuts } from './components/Dialogs'
+import { ConfirmClose, ConfirmQuit, Shortcuts } from './components/Dialogs'
 import { JobDialog } from './components/JobDialog'
 import { Launcher } from './components/Launcher'
 import { Menu } from './components/Menu'
@@ -34,10 +34,11 @@ export function App() {
     useShallow(({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, noticeUndo, busy, menu }) => ({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, noticeUndo, busy, menu }))
   )
   const board = useStore((s) => s.board)
+  const asked = useStore((s) => s.closing === 'asked')
   const fullBoard = useStore((s) => s.fullBoard)
   const active = useStore(activeWorkspace)
   const focused = active?.focused
-  const modal = dialog !== null || confirmClose !== null || fullBoard || menu !== null
+  const modal = dialog !== null || confirmClose !== null || asked || fullBoard || menu !== null
   const typing = useStore((s) => s.renaming !== null || s.finding !== null)
 
   useEffect(() => {
@@ -47,10 +48,10 @@ export function App() {
       const command = commandFor(e)
       // In a text field these keys bring back what was typed there, except on the start screen after closing the last tab.
       if (!command || (command.id === 'undo' && isField(e.target))) return
-      const { dialog, confirmClose, fullBoard } = useStore.getState()
+      const { dialog, confirmClose, closing, fullBoard } = useStore.getState()
       // Pane shortcuts would change terminals you can't see.
       if (fullBoard && command.group === 'Panes') return
-      if (confirmClose || (dialog && command.id !== dialog)) return
+      if (confirmClose || closing === 'asked' || (dialog && command.id !== dialog)) return
       e.preventDefault()
       e.stopPropagation()
       if (useStore.getState().menu) useStore.setState({ menu: null })
@@ -58,6 +59,18 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  // A web page lies on top of everything, so it steps aside for what is dragged over it.
+  useEffect(() => {
+    const on = () => useStore.setState({ dragging: true })
+    const off = () => useStore.setState({ dragging: false })
+    window.addEventListener('dragstart', on)
+    window.addEventListener('dragend', off)
+    return () => {
+      window.removeEventListener('dragstart', on)
+      window.removeEventListener('dragend', off)
+    }
   }, [])
 
   // Browser shortcuts such as reload, print or find make no sense here. Terminals
@@ -90,7 +103,7 @@ export function App() {
       requestAnimationFrame(() => {
         const s = useStore.getState()
         const at = document.activeElement
-        if (s.dialog || s.confirmClose || s.fullBoard || s.menu || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
+        if (s.dialog || s.confirmClose || s.closing === 'asked' || s.fullBoard || s.menu || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
         // Losing the focus would take the question back.
         if (at?.matches('[data-asking]')) return
         const pane = activeWorkspace(s)?.focused
@@ -133,6 +146,7 @@ export function App() {
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}
+      {asked && <ConfirmQuit />}
       <StatusBar />
       {menu && <Menu menu={menu} />}
       {(busy || notice) && <Notice text={busy ?? notice ?? ''} busy={busy !== null} undo={noticeUndo} />}

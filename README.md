@@ -65,7 +65,7 @@ nothing reaches your branch until you merge it.
   </tr>
 </table>
 
-And also: a [report](docs/guide.md#the-report) on what got done in every project, up to 16 terminals in a tab, saved layouts, conversations that resume after a
+And also: a [browser pane](docs/guide.md#the-browser) for the app your agents build, [your phone](docs/guide.md#your-phone) to hear from them and answer, a [report](docs/guide.md#the-report) on what got done in every project, up to 16 terminals in a tab, saved layouts, conversations that resume after a
 restart, broadcasting a prompt to several agents, four themes, and a shortcut for
 [almost everything](docs/guide.md#shortcuts).
 
@@ -91,9 +91,9 @@ Lost? <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> finds every command, pane an
 ## You stay in control
 
 - **Nothing merges by itself** into your branch. Agents work on branches of their own, and conflicting merges are undone.
-- **Agents still ask** before doing what they normally ask about. Physarum never answers for you.
+- **Agents still ask** before doing what they normally ask about. Physarum never answers for you, though you can answer from your phone if you turn that on.
 - **Your settings stay yours.** Physarum doesn't change your Claude or Codex configuration.
-- **It stays on your PC.** No account and no telemetry. State is one file in `%APPDATA%\dev.physarum.desktop`. Your agents talk to their own services as always.
+- **It stays on your PC.** No account and no telemetry. State is one file in `%APPDATA%\dev.physarum.desktop`. Your agents talk to their own services as always, and messages to your phone go through Telegram if you connect it.
 
 Several agents use several times the tokens of one. A job can have a limit on time and tokens.
 
@@ -115,6 +115,8 @@ flowchart LR
 | Terminals | `src/terminals.ts`, `src-tauri/src/ptys.rs` | Agents start directly. When you quit one, your default terminal takes over the pane. |
 | Status | `src-tauri/src/hooks.rs` | Claude reports through hooks, passed with `--settings`. Others count as finished when their output pauses. |
 | Agent tools | `src-tauri/src/mcp.rs` | What an agent may do here depends on its key: add tasks, work in a team, or lead. |
+| Browser | `src-tauri/src/browser.rs`, `src/components/BrowserView.tsx` | Pages get a webview made without Tauri, so they have no way to call the app. |
+| Phone | `src-tauri/src/phone.rs`, `src/phone.ts` | A Telegram bot. An answer is tied to the one question it was given for. |
 | Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs a lead's plan, keeps clashing tasks apart, and carries messages. |
 | Chores | `src/chores.ts`, `src/caretaker.ts` | Goes by the calendar. What came due while the app was closed runs once when it opens. |
 | Worktrees | `src-tauri/src/worktree.rs` | Creates, compares, merges and removes each agent's copy. |

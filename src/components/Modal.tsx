@@ -2,9 +2,9 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useStore } from '../store'
 import { Icon } from './Icon'
 
-const close = () => useStore.setState({ dialog: null, confirmClose: null })
+const closeDialog = () => useStore.setState({ dialog: null, confirmClose: null })
 
-export function Modal({ title, className = '', children }: { title: string; className?: string; children: ReactNode }) {
+export function Modal({ title, className = '', onClose: close = closeDialog, children }: { title: string; className?: string; onClose?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()

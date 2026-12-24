@@ -5,6 +5,7 @@ import type { Edge } from '../layout'
 import { actions, agentFor, folderName, paneName, shortBranch, useStore, type Status } from '../store'
 import { giveCard } from '../board'
 import { setUpSoon, TerminalSession } from '../terminals'
+import { BrowserView } from './BrowserView'
 import { CARD_DRAG } from './Board'
 import { Editable } from './Editable'
 import { Finder } from './Finder'
@@ -44,7 +45,9 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   const finding = useStore((s) => s.finding === pane.id)
   const [zone, setZone] = useState<Edge | 'center' | null>(null)
 
+  const page = pane.agentId === 'browser'
   useEffect(() => {
+    if (page) return
     const callOff = setUpSoon(focused && visible, () => {
       const s = new TerminalSession(pane.id, generation, host.current!)
       session.current = s
@@ -108,7 +111,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
           <button className="icon" aria-label="Close pane" title={`Close${hint('close-pane')}`} onClick={() => actions.closePane(pane.id)}><Icon name="close" size={14} /></button>
         </span>
       </header>
-      <div className="term" ref={host} onContextMenu={() => void session.current?.pasteClipboard()} />
+      {page ? <BrowserView pane={pane} visible={visible} focused={focused} /> : <div className="term" ref={host} onContextMenu={() => void session.current?.pasteClipboard()} />}
       {finding && <Finder paneId={pane.id} />}
       {zone && <div className={`dropzone ${zone}`} />}
     </section>

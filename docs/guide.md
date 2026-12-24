@@ -2,6 +2,7 @@
 
 - [Tabs and panes](#tabs-and-panes)
 - [Terminals](#terminals)
+- [The browser](#the-browser)
 - [Worktrees](#worktrees)
 - [Tasks](#tasks)
 - [Checks and reviews](#checks-and-reviews)
@@ -10,6 +11,7 @@
 - [Overnight](#overnight)
 - [Chores](#chores)
 - [The inbox](#the-inbox)
+- [Your phone](#your-phone)
 - [The report](#the-report)
 - [Usage](#usage)
 - [Themes](#themes)
@@ -27,6 +29,10 @@ Closed a pane or a tab by mistake, or deleted a task? Press **Undo** in the mess
 task, and Claude continues its conversation. Other programs start afresh. This works for the
 last 20 things until you close Physarum.
 
+Closing Physarum while agents work, or wait for an answer, asks first. **Close when they
+finish** keeps it open until nothing is going on any more, including checks, a night run and a
+job. The status bar shows what it waits for, and a click there keeps it open after all.
+
 A mix of agents you often open can be saved as a preset when you open a tab. After a
 restart your tabs come back, and Claude continues its conversations.
 
@@ -35,6 +41,17 @@ restart your tabs come back, and Claude continues its conversations.
 Physarum finds PowerShell, PowerShell 7, Command Prompt and Git Bash on your PC. Pick the
 default in Settings (Ctrl+,), choose any mix when opening a tab, or add one from the
 command palette. For anything else, such as WSL, add its command as an agent in Settings.
+
+## The browser
+
+Ctrl+Shift+9 opens a web page beside your agents. Type an address, or just a port such as
+`3000`. Servers that run in the same tab are offered by themselves, and clicking a link to this
+PC in a terminal opens it here too (Ctrl+click opens your usual browser).
+
+The phone button shows the page as wide as a phone, and F12 opens the developer tools. While a
+page has the keyboard, only the shortcuts for moving between panes and tabs, and for
+maximizing, work. Pages have their own cookies, apart from your usual browser, and can't reach
+anything in Physarum.
 
 ## Worktrees
 
@@ -145,6 +162,30 @@ Everything that waits for you, in every project: questions from the lead, agents
 for permission, failed checks and finished work. Answer the lead right there, or peek at
 an agent's terminal before you go to it.
 
+## Your phone
+
+Hear in Telegram that an agent needs you, that work is finished or that checks failed. In
+Settings, under Notifications:
+
+1. Make a bot with [@BotFather](https://t.me/BotFather) in Telegram and paste its token.
+2. Send the bot the code that Physarum shows. From then on it only listens to you.
+
+Choose what to hear about in the table above it. Normally the phone stays quiet while someone
+uses this PC. During a night run or while a lead works alone, only the summary makes a sound.
+
+**Let me answer from the phone** is off until you turn it on. Then you can:
+
+- allow or deny what Claude asks, once, or choose one of its answers. The question is open in
+  the terminal too, and the first answer counts. Something too long to show in full can only
+  be denied from the phone.
+- approve or decline what a lead asks, or write to it.
+- reply to a message to write to its agent, or send `/status` to see all agents and pick one.
+
+Messages then show what agents ask for, such as commands. They pass through Telegram, which can
+read them, and anyone who can open your Telegram can answer for you. Codex's questions can't be
+answered from the phone, and Physarum has to be running. The bot's token is stored encrypted
+for your Windows account. Use a bot of its own on each PC.
+
 ## The report
 
 What got done in every project in the last 24 hours, 3 days or 7 days: finished tasks with
@@ -176,6 +217,7 @@ They change terminals too.
 | Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
 | Ctrl+Shift+D | Add Claude in its own worktree |
 | Ctrl+Shift+M | Review and merge worktrees |
+| Ctrl+Shift+9 | Add a browser pane |
 | Ctrl+Shift+E / O | Split right / down with a terminal |
 | Ctrl+Shift+Arrows | Move between panes |
 | Ctrl+Shift+Enter | Maximize or restore the pane |

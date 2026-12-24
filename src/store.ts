@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { api } from './api'
 import type { Plan } from './plan'
 import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
-import type { Agent, AgentEvent, Card, Conflict, Job, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
+import type { Agent, AgentEvent, Card, Conflict, Job, Pane, PhoneLink, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
 import type { OpenMenu } from './components/Menu'
 import { DEFAULT_ROLES } from './roles'
 import { applyTheme } from './themes'
@@ -36,7 +36,9 @@ export const DEFAULT_ALERTS: SavedState['alerts'] = {
   night: { pc: true, phone: true }
 }
 
-export const BUILT_IN_AGENTS = new Set(DEFAULT_AGENTS.map((a) => a.id))
+/** What a browser pane counts as. It isn't among the agents, since there is nothing to set up. */
+export const BROWSER: Agent = { id: 'browser', name: 'Browser', command: '', color: '#7ea6d8' }
+export const BUILT_IN_AGENTS = new Set([...DEFAULT_AGENTS, BROWSER].map((a) => a.id))
 
 export const shortBranch = (branch: string) => branch.replace(/^physarum\//, '')
 
@@ -68,7 +70,11 @@ export interface State extends SavedState {
   /** Bumped to replace a pane's process with a fresh one. */
   generation: Record<string, number>
   confirmClose: string | null
+  /** asked: whether to close while agents work. waiting: closes when they have finished. */
+  closing: 'asked' | 'waiting' | null
   menu: OpenMenu | null
+  /** A pane, tab or divider is being dragged. */
+  dragging: boolean
   /** The tab or pane whose name is being changed. */
   renaming: string | null
   /** The pane that is being searched. */
@@ -78,6 +84,8 @@ export interface State extends SavedState {
   noticeUndo: boolean
   /** What was closed or deleted last and can come back, such as "the tab demo". */
   undoable: string | null
+  /** The connected phone. */
+  phoneLink: PhoneLink | null
   /** Shown while something slow happens. */
   busy: string | null
 }
@@ -108,6 +116,8 @@ export const useStore = create<State>()(() => ({
   night: null,
   job: null,
   alerts: DEFAULT_ALERTS,
+  phone: { away: true, answers: false },
+  phoneLink: null,
   ready: false,
   shells: [],
   dialog: null,
@@ -124,7 +134,9 @@ export const useStore = create<State>()(() => ({
   problems: {},
   generation: {},
   confirmClose: null,
+  closing: null,
   menu: null,
+  dragging: false,
   renaming: null,
   finding: null,
   notice: null,
@@ -139,7 +151,7 @@ const set = useStore.setState
 export const activeWorkspace = (s: State = get()) => s.workspaces.find((w) => w.id === s.activeId)
 export const paneOf = (s: State, paneId: string) => s.workspaces.find((w) => w.panes[paneId])?.panes[paneId]
 export const agentFor = (s: State, pane: Pane): Agent =>
-  s.agents.find((a) => a.id === pane.agentId) ?? { id: pane.agentId, name: 'Shell', command: '', color: '#8b9bb4' }
+  pane.agentId === BROWSER.id ? BROWSER : s.agents.find((a) => a.id === pane.agentId) ?? { id: pane.agentId, name: 'Shell', command: '', color: '#8b9bb4' }
 
 /** Folders of open tabs, tasks and recent tabs, each once. */
 export function knownProjects(): string[] {
@@ -175,11 +187,15 @@ export interface PaneKind {
 }
 
 export const paneKinds = (s: Pick<State, 'agents' | 'shells'>): PaneKind[] =>
-  s.agents.flatMap((a) =>
-    isTerminal(a) ? s.shells.map((x) => ({ key: `shell:${x.id}`, name: x.name, color: a.color })) : { key: a.id, name: a.name, color: a.color }
-  )
+  [
+    ...s.agents.flatMap((a) =>
+      isTerminal(a) ? s.shells.map((x) => ({ key: `shell:${x.id}`, name: x.name, color: a.color })) : { key: a.id, name: a.name, color: a.color }
+    ),
+    { key: BROWSER.id, name: BROWSER.name, color: BROWSER.color }
+  ]
 
 function newPane(kind: string, cwd: string): Pane {
+  if (kind === BROWSER.id) return { id: uid(), agentId: kind, cwd, url: '' }
   if (kind.startsWith('shell:')) return { id: uid(), agentId: 'shell', cwd, shell: kind.slice('shell:'.length) }
   const agentId = kind
   const agent = get().agents.find((a) => a.id === agentId)
@@ -300,7 +316,20 @@ function hasRoom(w: Workspace): boolean {
   return false
 }
 
+/** Writes the state right away. Set once it was loaded. */
+let save = (): Promise<void> => Promise.resolve()
+
 export const actions = {
+  /** Save and close the app, whatever is going on. */
+  async quit(): Promise<void> {
+    // Count the time worked until now.
+    const { job, cards } = get()
+    if (job) set({ job: { ...job, held: [...new Set([...job.held, ...cards.filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)])] } })
+    setCards((cards) => cards.map((c) => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c)))
+    set((s) => (s.night && !s.night.ended ? { night: { ...s.night, ended: Date.now(), reason: 'closed', resting: {} } } : s))
+    await save().finally(api.quit)
+  },
+
   /** Open `tabs` tabs, each tiling the requested number of every agent. */
   async launch({ name, cwd, tabs, counts, isolate }: Omit<Preset, 'id'>): Promise<void> {
     if (get().busy) return
@@ -522,6 +551,25 @@ export const actions = {
     const name = text.split('\n', 1)[0].slice(0, 50)
     set((s) => ({ templates: [...s.templates.filter((t) => t.name !== name), { id: uid(), name, text }] }))
     notify(`Saved the template "${name}".`)
+  },
+
+  /** Show a web page beside a pane, in the tab's browser if it has one. */
+  browse(url: string, beside: string): void {
+    const w = get().workspaces.find((x) => x.panes[beside])
+    if (!w) return
+    const open = Object.values(w.panes).find((p) => p.agentId === BROWSER.id)
+    if (open) {
+      actions.patchPane(open.id, { url })
+      set((s) => ({ generation: { ...s.generation, [open.id]: (s.generation[open.id] ?? 0) + 1 }, zoomed: null }))
+      return actions.focus(open.id)
+    }
+    if (!hasRoom(w)) return
+    actions.focus(beside)
+    actions.placePane(w.id, { ...newPane(BROWSER.id, w.cwd), url }, 'right')
+  },
+  patchPane(paneId: string, change: Partial<Pane>): void {
+    const w = get().workspaces.find((x) => x.panes[paneId])
+    if (w) patch(w.id, () => ({ panes: { ...w.panes, [paneId]: { ...w.panes[paneId], ...change } } }))
   },
 
   /** Put an agent back to work in a worktree whose pane was closed. */
@@ -814,7 +862,8 @@ const snapshot = (s: State): SavedState => ({
   agentTasks: s.agentTasks,
   night: s.night,
   job: s.job,
-  alerts: s.alerts
+  alerts: s.alerts,
+  phone: s.phone
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
@@ -851,7 +900,7 @@ export async function hydrate(): Promise<void> {
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined
-  const save = () => {
+  save = () => {
     clearTimeout(timer)
     return api.saveState(snapshot(get()))
   }
@@ -859,13 +908,5 @@ export async function hydrate(): Promise<void> {
     if (keys.every((k) => now[k] === before[k])) return
     clearTimeout(timer)
     timer = setTimeout(save, 400)
-  })
-  api.onClosing(() => {
-    // Count the time worked until now.
-    const { job, cards } = get()
-    if (job) set({ job: { ...job, held: [...new Set([...job.held, ...cards.filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)])] } })
-    setCards((cards) => cards.map((c) => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c)))
-    set((s) => (s.night && !s.night.ended ? { night: { ...s.night, ended: Date.now(), reason: 'closed', resting: {} } } : s))
-    return save()
   })
 }

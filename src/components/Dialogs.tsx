@@ -1,3 +1,4 @@
+import { closeWhenDone, stayOpen, unfinished } from '../closing'
 import { COMMANDS, keyLabels } from '../commands'
 import { actions, useStore } from '../store'
 import { Modal } from './Modal'
@@ -15,6 +16,25 @@ export function ConfirmClose({ id }: { id: string }) {
       <div className="buttons">
         <button onClick={close}>Keep open</button>
         <button className="primary" data-autofocus onClick={() => actions.closeWorkspace(id)}>Close tab</button>
+      </div>
+    </Modal>
+  )
+}
+
+/** Asked when the whole app is closed while something is going on. */
+export function ConfirmQuit() {
+  const list = unfinished(useStore())
+  return (
+    <Modal title="Close Physarum" className="small quit" onClose={stayOpen}>
+      <h1>{list.length ? 'Close while agents work?' : 'Close Physarum?'}</h1>
+      {list.length ? (
+        <ul>{list.slice(0, 6).map((u) => <li key={u.id}><strong>{u.what}</strong> {u.doing}</li>)}{list.length > 6 && <li>and {list.length - 6} more</li>}</ul>
+      ) : <p>Everything has finished in the meantime.</p>}
+      {list.length > 0 && <p>Closing now stops them in the middle. Claude continues its conversations next time, but you have to tell it to go on.</p>}
+      <div className="buttons">
+        <button onClick={stayOpen}>Keep open</button>
+        <button className={list.length ? 'danger' : 'primary'} onClick={() => void actions.quit()}>{list.length ? 'Close now' : 'Close'}</button>
+        {list.length > 0 && <button className="primary" data-autofocus onClick={closeWhenDone}>Close when they finish</button>}
       </div>
     </Modal>
   )

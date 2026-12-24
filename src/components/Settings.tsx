@@ -4,6 +4,7 @@ import { ACCENTS, applyTheme, THEMES, type AccentId, type ThemeId } from '../the
 import type { AlertKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { Modal } from './Modal'
+import { PhoneSetup } from './PhoneSetup'
 
 const close = () => useStore.setState({ dialog: null })
 
@@ -123,9 +124,9 @@ export function Settings() {
           </section>
           <section data-part="Notifications">
             <h2>Notifications</h2>
-            <p>Shown on this PC while Physarum is in the background. A phone can't be connected yet, but your choices are kept for when it can.</p>
+            <p>On this PC they show while Physarum is in the background.</p>
             <table className="alerts">
-              <thead><tr><th><span className="unseen">When</span></th><th>This PC</th><th>Phone (later)</th></tr></thead>
+              <thead><tr><th><span className="unseen">When</span></th><th>This PC</th><th>Phone</th></tr></thead>
               <tbody>
                 {ALERTS.map(([kind, name]) => (
                   <tr key={kind}>
@@ -139,6 +140,7 @@ export function Settings() {
                 ))}
               </tbody>
             </table>
+            <PhoneSetup />
           </section>
         </div>
         <div className="buttons">

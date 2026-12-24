@@ -21,7 +21,8 @@ tauri-winrt-notification = "0.9"
 tempfile = "3"
 tiny_http = { version = "0.12", default-features = false }
 which = "8"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
 
 # Small and fast over quick to compile.
 [profile.release]

@@ -2,13 +2,16 @@
 
 mod attachments;
 mod awake;
+mod browser;
 mod calls;
 mod claude;
 mod command;
 mod family;
 mod hooks;
+mod https;
 mod jobs;
 mod mcp;
+mod phone;
 mod ptys;
 mod shells;
 mod store;
@@ -17,6 +20,7 @@ mod work;
 mod worktree;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,7 +29,7 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use attachments::Attachments;
-use hooks::AgentHooks;
+use hooks::{AgentHooks, Questions};
 use jobs::{Finished, Jobs};
 use ptys::{Ptys, SpawnRequest, Spawned};
 use shells::Shell;
@@ -102,8 +106,11 @@ fn pty_drawn(id: String, bytes: usize, ptys: State<Ptys>) {
 }
 
 #[tauri::command]
-fn pty_kill(ptys: State<Ptys>, id: String) {
+fn pty_kill(app: AppHandle, ptys: State<Ptys>, questions: State<Questions>, id: String) {
     ptys.kill(&id);
+    for question in questions.forget(&id) {
+        let _ = app.emit("question:answered", question);
+    }
 }
 
 #[tauri::command]
@@ -236,6 +243,27 @@ fn notify(app: AppHandle, title: String, body: String, pane: String) -> Result<(
         .map_err(|e| e.to_string())
 }
 
+/// Whether questions of Claude's can be answered from here, as well as in the terminal.
+#[tauri::command]
+fn hold_questions(questions: State<Questions>, on: bool) {
+    questions.turn(on);
+}
+
+/// False when the question was answered already.
+#[tauri::command]
+fn answer_question(questions: State<Questions>, id: u64, decision: Value) -> bool {
+    questions.answer(id, &decision)
+}
+
+/// Whether the page has said that the window stays open, since it was last asked to close.
+#[derive(Default)]
+struct Staying(AtomicBool);
+
+#[tauri::command]
+fn keep_open(staying: State<Staying>) {
+    staying.0.store(true, Ordering::Relaxed);
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -273,6 +301,7 @@ fn main() {
         .manage(Jobs::default())
         .manage(awake::Awake::default())
         .manage(calls::Calls::default())
+        .manage(Staying::default())
         .manage(shells::detect())
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -305,6 +334,21 @@ fn main() {
             keep_awake,
             answer_call,
             notify,
+            browser::browser_open,
+            browser::browser_place,
+            browser::browser_go,
+            browser::browser_close,
+            browser::focus_app,
+            phone::phone_status,
+            phone::phone_pair,
+            phone::phone_cancel,
+            phone::phone_unlink,
+            phone::phone_listen,
+            phone::phone_send,
+            phone::idle_seconds,
+            hold_questions,
+            answer_question,
+            keep_open,
             quit
         ])
         .setup(move |app| {
@@ -314,14 +358,23 @@ fn main() {
             };
             std::fs::create_dir_all(&dir)?;
             app.manage(Store::new(&dir));
+            // Only tests talk to another server than Telegram's.
+            let server = test_dir.as_ref().and_then(|_| std::env::var("PHYSARUM_TELEGRAM").ok());
+            app.manage(phone::Phone::new(dir.join("phone.bin"), server));
+            let questions = Questions::default();
+            app.manage(questions.clone());
+            app.manage(browser::BrowserDir(dir.join("browser")));
             app.manage(Reports(dir.join("reports")));
             app.manage(Attachments { root: dir.join("attachments") });
 
             let handle = app.handle().clone();
             let task_handle = handle.clone();
             let call_handle = handle.clone();
+            let answer_handle = handle.clone();
             let hooks = hooks::start(
                 &dir,
+                questions,
+                move |id| drop(answer_handle.emit("question:answered", id)),
                 move |pane, event| drop(handle.emit("agent:event", (pane, event))),
                 move |pane, task| drop(task_handle.emit("agent:task", (pane, task))),
                 move |pane, tool, arguments| {
@@ -352,13 +405,17 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                // Let the page save first; it then calls `quit`.
+                // Let the page save first; it then calls `quit`, or `keep_open` if agents still work.
                 api.prevent_close();
+                window.state::<Staying>().0.store(false, Ordering::Relaxed);
                 let _ = window.emit("app:closing", ());
                 let app = window.app_handle().clone();
                 thread::spawn(move || {
                     thread::sleep(Duration::from_millis(1500));
-                    app.exit(0);
+                    // Without an answer the page has crashed, and the window must still close.
+                    if !app.state::<Staying>().0.load(Ordering::Relaxed) {
+                        app.exit(0);
+                    }
                 });
             }
         })

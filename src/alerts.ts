@@ -1,6 +1,6 @@
 import { api } from './api'
 import { useStore } from './store'
-import type { AlertKind } from './types'
+import type { AlertKind, Ask } from './types'
 
 export interface Alert {
   kind: AlertKind
@@ -8,23 +8,27 @@ export interface Alert {
   body: string
   /** The pane that a click shows, or `night` for the summary. */
   open: string
+  /** What the lead of a job asks. */
+  ask?: Ask
+  /** Whether it still matters, for when it is told later. */
+  still?: () => boolean
 }
 
-/** Somewhere alerts can go besides this PC. */
-interface Channel {
-  send: (alert: Alert) => Promise<void>
-}
+/** Where alerts go besides this PC. */
+let toPhone: ((alert: Alert) => void) | null = null
+export const connectPhone = (send: (alert: Alert) => void) => void (toPhone = send)
 
-/** A phone can't be reached yet. Whatever connects one only has to set this. */
-let phone: Channel | null = null
-export const connectPhone = (channel: Channel | null) => void (phone = channel)
+/** Tell only the phone, such as about a pane that is in view, since nobody may be looking at it. */
+export function alertPhone(alert: Alert): void {
+  if (useStore.getState().alerts[alert.kind].phone) toPhone?.(alert)
+}
 
 /** Every alert goes through here, so each place gets the kinds chosen for it. */
-export function alert(alert: Alert): void {
+export function alert(alert: Alert, phone = true): void {
   const { alerts, night, job } = useStore.getState()
   const wanted = alerts[alert.kind]
   // Whoever is asleep next to the PC only needs to hear that it is over.
   const quiet = (night && !night.ended) || (job?.away && alert.kind !== 'night')
   if (wanted.pc && !quiet && !document.hasFocus()) api.notify(alert.title, alert.body, alert.open)
-  if (wanted.phone) phone?.send(alert).catch((e) => console.warn('Phone alert failed', e))
+  if (phone) alertPhone(alert)
 }

@@ -2444,6 +2444,7 @@ dependencies = [
  "tiny_http",
  "which",
  "windows-sys 0.61.2",
+ "wry",
 ]
 
 [[package]]
