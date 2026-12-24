@@ -239,6 +239,16 @@ button.danger { border-color: #e5786d; color: #f1968c; }
 .attempts [aria-pressed='true'] { border-color: var(--signal); }
 .planned { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
 .planned input { margin-top: 9px; accent-color: var(--signal); }
+.night-group { margin-top: 12px; }
+.night-group h2 { margin: 0 0 4px; font-size: 12px; color: var(--signal); }
+.night-group .check.inline { margin-top: 5px; }
+.night-task { padding: 6px 0; border-top: 1px solid var(--line); }
+.night-task blockquote { margin: 5px 0 0; padding-left: 10px; max-height: 130px; overflow: auto; border-left: 2px solid var(--line); color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tip.notes { margin-top: 14px; padding-left: 18px; }
+.notes li { margin-bottom: 4px; }
+.alerts th, .alerts td { padding: 3px 18px 3px 0; text-align: left; font-weight: 400; }
+.alerts th { color: var(--dim); }
+.alerts input { accent-color: var(--signal); }
 .buttons .tip { align-self: center; }
 .template { margin-bottom: 12px; }
 

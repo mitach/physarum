@@ -46,6 +46,8 @@ export function TabBar() {
             {waiting} waiting
           </button>
         )}
+        {state.night && !state.night.ended && <button className="waiting" onClick={() => actions.open('night')}>Night run</button>}
+        {state.night?.ended && !state.night.seen && <button className="waiting" onClick={() => actions.open('night')}>Night summary</button>}
         <button title={`Show or hide tasks${hint('board')}`} aria-pressed={state.board} onClick={actions.toggleBoard}>Tasks</button>
         <button title={`Send a prompt to several panes${hint('broadcast')}`} onClick={actions.toggleBroadcast}>Broadcast</button>
         <button title={`All commands${hint('palette')}`} onClick={() => actions.open('palette')}>Commands</button>

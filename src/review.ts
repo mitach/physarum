@@ -1,9 +1,9 @@
+import { alert } from './alerts'
 import { api } from './api'
 import { advance, ask } from './board'
-import { currentCard, projectKey, promptFor } from './cards'
+import { cardTitle, currentCard, projectKey, promptFor } from './cards'
 import { actions, agentFor, notify, paneOf, shortBranch, useStore } from './store'
 import type { Card } from './types'
-
 
 const get = useStore.getState
 const cardById = (id: string) => get().cards.find((c) => c.id === id)
@@ -35,6 +35,7 @@ export async function runChecks(cardId: string): Promise<void> {
   if (cardById(cardId)?.check?.run !== run) return
   actions.patchCard(cardId, { check: { run, state: ok ? 'passed' : 'failed', output: plain(output) } })
   actions.noteOnCard(cardId, ok ? 'Checks passed' : 'Checks failed')
+  if (!ok) alert({ kind: 'checks', title: 'Checks failed', body: cardTitle(card), open: card.pane?.id ?? '' })
   if (ok && card.pane) advance(card.pane.id)
 }
 
@@ -49,11 +50,13 @@ export function cancelChecks(cardId: string): void {
   actions.patchCard(cardId, { check: undefined })
 }
 
-export function fixChecks(card: Card): void {
+export function fixChecks(card: Card, quiet = false): boolean {
   const pane = card.pane && paneOf(get(), card.pane.id)
-  if (!pane || !card.check) return
+  if (!pane || !card.check) return false
   const prompt = `The project's checks failed. Fix the cause, not the check itself.\nCommand: ${checksFor(card.cwd)}\nEnd of its output:\n${card.check.output.slice(-FOR_AGENT)}`
-  if (ask(pane.id, prompt, 'Sent the failed checks to the agent.')) actions.noteOnCard(card.id, 'Sent back to fix the checks')
+  if (!ask(pane.id, prompt, 'Sent the failed checks to the agent.', quiet)) return false
+  actions.noteOnCard(card.id, 'Sent back to fix the checks')
+  return true
 }
 
 /** Have an agent look at the changes. It can read the project but not change it. */
@@ -106,6 +109,9 @@ export async function mergeCard(card: Card, branch: string, target: string): Pro
     notify(`Merged ${shortBranch(branch)} into ${target}.`)
     actions.noteOnCard(card.id, `Merged ${shortBranch(branch)} into ${target}`)
     actions.moveCard(card.id, 'done')
+    const worktree = card.pane?.worktree
+    // An open pane's worktree goes with its pane.
+    if (worktree && !paneOf(get(), card.pane!.id) && !(await api.removeWorktree(card.cwd, branch, false).catch(() => true))) actions.forgetWorktree(worktree.path)
   } catch (e) {
     actions.setProblem(card.id, { error: String(e) })
   }
@@ -150,6 +156,11 @@ async function checkFinished(cardId: string): Promise<void> {
   if (cardById(cardId)?.stage === 'review') await runChecks(cardId)
 }
 
+/** Finished cards whose checks haven't started or ended yet. */
+const settling = new Set<string>()
+/** Whether everything that follows an agent's work on a card has happened. */
+export const isSettled = (cardId: string) => !settling.has(cardId)
+
 function continueQueue(cardId: string): void {
   const card = cardById(cardId)
   if (card?.pane && currentCard(get().cards, card.pane.id)?.id === cardId) advance(card.pane.id)
@@ -173,7 +184,14 @@ export function watchCards(): void {
         if (was.aiReview?.state === 'running') api.stopJob(was.aiReview.run)
       } else if (card.stage !== was.stage) {
         if (was.stage === 'working') setTimeout(() => void countTokens(card.id), CHECK_DELAY_MS)
-        if (card.stage === 'review') setTimeout(() => void checkFinished(card.id).then(() => continueQueue(card.id)), CHECK_DELAY_MS)
+        if (card.stage === 'review') {
+          settling.add(card.id)
+          setTimeout(() => {
+            void checkFinished(card.id)
+              .then(() => continueQueue(card.id))
+              .finally(() => settling.delete(card.id))
+          }, CHECK_DELAY_MS)
+        }
         else if (card.stage === 'done') continueQueue(card.id)
         else if (card.stage === 'working' && card.check) cancelChecks(card.id)
         if (now.problems[card.id]) actions.setProblem(card.id, undefined)

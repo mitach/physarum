@@ -51,7 +51,7 @@ export function follow(cards: Card[], paneId: string, event: AgentEvent['type'])
   if (!card || card.stage === 'done') return cards
   const stage: Stage =
     event === 'working' ? 'working'
-    : event === 'needs-input' ? 'waiting'
+    : event === 'needs-input' || event === 'failed' || event === 'blocked' ? 'waiting'
     : event === 'done' ? 'review'
     // Interrupted, or the agent quit.
     : card.stage === 'working' ? 'waiting'

@@ -2,8 +2,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
+import { alert } from './alerts'
 import { api } from './api'
-import { currentCard } from './cards'
+import { cardTitle, currentCard } from './cards'
 import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
 import type { AgentEvent, PaneOutput } from './types'
 
@@ -45,8 +46,9 @@ const live = new Map<string, TerminalSession>()
 
 api.onAgentEvent((id, event) => live.get(id)?.report(event))
 api.onAgentTask((id, task) => actions.taskFromAgent(id.split(':')[0], task))
-api.onNotificationClick((paneId) => {
-  actions.reveal(paneId)
+api.onNotificationClick((open) => {
+  if (open === 'night') useStore.setState({ dialog: 'night' })
+  else actions.reveal(open)
 })
 
 /** One xterm bound to one process. */
@@ -97,7 +99,7 @@ export class TerminalSession {
       this.quietFor(SETTLE_MS)
       api.resize(this.ptyId, cols, rows)
     })
-    this.term.onBell(() => this.alert())
+    this.term.onBell(() => this.alert('waiting'))
     live.set(this.ptyId, this)
     this.fitNow()
     this.observer = new ResizeObserver(() => {
@@ -136,6 +138,7 @@ export class TerminalSession {
           prompt,
           model: pane.model,
           filesDir: pane.filesDir,
+          mayCommit: pane.mayCommit,
           canAddTasks: state.agentTasks,
           shell: pane.shell ?? state.shell,
           cols,
@@ -234,17 +237,19 @@ export class TerminalSession {
       this.workingSince = 0
       const card = currentCard(useStore.getState().cards, this.paneId)
       if (this.hasAgent && card?.stage === 'working') actions.followCard(this.paneId, 'done')
-      if (worked >= MIN_WORK_MS) this.alert()
+      if (worked >= MIN_WORK_MS) this.alert('finished')
       else if (useStore.getState().status[this.paneId] === 'working') actions.setStatus(this.paneId, 'quiet')
     }, QUIET_MS)
   }
 
   report(event: AgentEvent): void {
     if (event.sessionId) actions.setSession(this.paneId, event.sessionId)
+    const card = event.message && currentCard(useStore.getState().cards, this.paneId)
+    if (card && card.stage !== 'done') actions.patchCard(card.id, { said: event.message! })
     actions.setActivity(this.paneId, event.type)
     if (event.type === 'working') actions.setStatus(this.paneId, 'working')
     else if (event.type === 'idle') actions.setStatus(this.paneId, 'quiet')
-    else this.alert()
+    else this.alert(event.type === 'done' ? 'finished' : 'waiting')
   }
 
   private quietFor(ms: number): void {
@@ -252,18 +257,19 @@ export class TerminalSession {
   }
 
   /** Flag the pane unless you are already looking at it. */
-  private alert(): void {
+  private alert(kind: 'waiting' | 'finished'): void {
     if (this.dead) return
     const state = useStore.getState()
     const w = activeWorkspace(state)
     if (document.hasFocus() && w?.focused === this.paneId) return actions.setStatus(this.paneId, 'quiet')
     if (state.status[this.paneId] === 'attention') return
     actions.setStatus(this.paneId, 'attention')
-    if (document.hasFocus()) return
     const home = state.workspaces.find((x) => x.panes[this.paneId])
     const pane = home?.panes[this.paneId]
     if (!home || !pane || !agentFor(state, pane).command) return
-    api.notify(`${pane.title ?? paneName(state, pane)} is waiting`, home.name, this.paneId)
+    const card = currentCard(state.cards, this.paneId)
+    const name = pane.title ?? paneName(state, pane)
+    alert({ kind, title: `${name} ${kind === 'finished' ? 'has finished' : 'needs you'}`, body: card && card.stage !== 'done' ? cardTitle(card) : home.name, open: this.paneId })
   }
 
   private exited(code: number): void {

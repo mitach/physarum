@@ -15,12 +15,14 @@ const EVENTS: [(&str, &str); 7] = [
     ("PermissionRequest", "needs-input"),
     ("Notification", "needs-input"),
     ("Stop", "done"),
-    ("StopFailure", "done"),
+    ("StopFailure", "failed"),
     ("Interrupt", "idle"),
 ];
 const NOTIFICATIONS: &str = "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
 /// Keeps an agent that loses its way from flooding the board.
 const MAX_TASKS: usize = 50;
+/// Enough of an agent's last message to tell how it went.
+const MAX_MESSAGE: usize = 1500;
 const MAX_BODY: u64 = 8 * 1024 * 1024;
 
 /// What an agent says it is doing.
@@ -30,6 +32,8 @@ pub struct AgentEvent {
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub session_id: Option<String>,
+    /// What it said when it stopped, or the error that stopped it.
+    pub message: Option<String>,
 }
 
 pub struct AgentHooks {
@@ -50,8 +54,13 @@ impl AgentHooks {
 fn parse(body: &[u8]) -> Option<AgentEvent> {
     let body: Value = serde_json::from_slice(body).ok()?;
     let name = body["hook_event_name"].as_str()?;
-    let (_, kind) = EVENTS.iter().find(|(event, _)| *event == name)?;
-    Some(AgentEvent { kind, session_id: body["session_id"].as_str().map(str::to_string) })
+    let (_, mut kind) = *EVENTS.iter().find(|(event, _)| *event == name)?;
+    // These pass with time, unlike the other errors.
+    if kind == "failed" && matches!(body["error"].as_str(), Some("rate_limit" | "server_error")) {
+        kind = "blocked";
+    }
+    let message = body["last_assistant_message"].as_str().map(|m| m.trim().chars().take(MAX_MESSAGE).collect());
+    Some(AgentEvent { kind, session_id: body["session_id"].as_str().map(str::to_string), message })
 }
 
 /// Claude reports its own state through HTTP hooks. Watching its output isn't
@@ -123,7 +132,7 @@ pub fn start(dir: &Path, on_event: impl Fn(&str, AgentEvent) + Send + 'static, o
             }
             let _ = request.respond(Response::empty(200));
             // Only a tool result can be large enough to be cut off.
-            let event = if body.len() as u64 == MAX_BODY { Some(AgentEvent { kind: "working", session_id: None }) } else { parse(&body) };
+            let event = if body.len() as u64 == MAX_BODY { Some(AgentEvent { kind: "working", session_id: None, message: None }) } else { parse(&body) };
             if let (Ok(_), Some(event)) = (read, event) {
                 on_event(&pane, event);
             }
@@ -139,6 +148,17 @@ mod tests {
     use std::net::TcpStream;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn stopping_says_how_it_went() {
+        let read = |body: Value| parse(body.to_string().as_bytes()).map(|e| (e.kind, e.message.unwrap_or_default()));
+        assert_eq!(read(json!({ "hook_event_name": "Stop", "last_assistant_message": " All done. " })), Some(("done", "All done.".into())));
+        assert_eq!(read(json!({ "hook_event_name": "Stop", "last_assistant_message": "ж".repeat(9000) })).unwrap().1.chars().count(), MAX_MESSAGE);
+        for (error, kind) in [("rate_limit", "blocked"), ("server_error", "blocked"), ("billing_error", "failed"), ("unknown", "failed")] {
+            assert_eq!(read(json!({ "hook_event_name": "StopFailure", "error": error })), Some((kind, String::new())));
+        }
+        assert_eq!(read(json!({ "hook_event_name": "Other" })), None);
+    }
 
     #[test]
     fn posts_become_events_and_strangers_are_refused() {
@@ -167,7 +187,7 @@ mod tests {
         assert!(reply.ends_with("\r\n\r\n"), "an empty reply leaves the decision to the user");
         post(&hooks.token, "Stop");
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        let event = |kind| ("p1".to_string(), AgentEvent { kind, session_id: Some("s".into()) });
+        let event = |kind| ("p1".to_string(), AgentEvent { kind, session_id: Some("s".into()), message: None });
         assert_eq!(next(), event("needs-input"));
         assert_eq!(next(), event("done"));
         assert!(rx.try_recv().is_err());

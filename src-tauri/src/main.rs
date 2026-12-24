@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod attachments;
+mod awake;
 mod claude;
 mod command;
 mod hooks;
@@ -164,6 +165,11 @@ fn tokens_used(session: String, from: String) -> usage::Tokens {
 }
 
 #[tauri::command]
+fn keep_awake(awake: State<awake::Awake>, on: bool) -> Result<(), String> {
+    awake.set(on)
+}
+
+#[tauri::command]
 fn stop_job(jobs: State<Jobs>, id: String) {
     jobs.stop(&id);
 }
@@ -211,6 +217,7 @@ fn main() {
     builder
         .manage(Ptys::default())
         .manage(Jobs::default())
+        .manage(awake::Awake::default())
         .manage(shells::detect())
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -236,6 +243,7 @@ fn main() {
             run_review,
             stop_job,
             tokens_used,
+            keep_awake,
             notify,
             quit
         ])

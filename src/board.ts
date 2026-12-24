@@ -25,6 +25,8 @@ function obstacle(paneId: string): Obstacle | null {
   if (!session.hasAgent) return { text: 'That agent has quit. Restart its pane first.' }
   // Sending presses Enter, which would answer the question instead.
   if (s.activity[paneId] === 'needs-input') return { text: 'That agent is asking you something. Answer it first.', busy: true }
+  // It may be showing a menu about the limit, where Enter would choose something.
+  if (s.activity[paneId] === 'blocked') return { text: 'That agent was stopped by a usage limit or a server problem. Look at its terminal first.' }
   if (s.activity[paneId] === 'working' || s.status[paneId] === 'working') return { text: 'That agent is still working. Wait until it has finished.', busy: true }
   return null
 }
@@ -36,10 +38,11 @@ function send(paneId: string, text: string): boolean {
   return !problem
 }
 
-/** Send a follow-up to an agent and show it. */
-export function ask(paneId: string, prompt: string, message: string): boolean {
+/** Send a follow-up to an agent and show it, unless that would disturb. */
+export function ask(paneId: string, prompt: string, message: string, quiet = false): boolean {
   if (!send(paneId, prompt)) return false
   actions.followCard(paneId, 'working')
+  if (quiet) return true
   actions.reveal(paneId)
   notify(message)
   return true
@@ -75,25 +78,43 @@ export function giveCard(cardId: string, paneId: string): void {
 export function advance(paneId: string): void {
   const s = useStore.getState()
   const next = nextCard(s.cards, paneId)
-  if (!next || obstacle(paneId) || s.activity[paneId] === 'idle') return
+  if (!next || obstacle(paneId) || s.activity[paneId] === 'idle' || s.activity[paneId] === 'failed') return
   const current = currentCard(s.cards, paneId)
   if (current?.stage === 'working' || current?.stage === 'waiting') return
   if (current?.stage === 'review' && (current.check?.state === 'running' || current.check?.state === 'failed')) return
   if (handOver(next, paneId)) notify(`${agentFor(s, paneOf(s, paneId)!).name} started its next task: ${cardTitle(next)}`)
 }
 
-/** Open a new agent for a card, in its own worktree when that is turned on. */
-export async function startCard(cardId: string): Promise<void> {
+interface StartOptions {
+  /** Require a worktree. */
+  isolate?: boolean
+  /** Added to what the agent is told. */
+  note?: string
+  /** Leave the keyboard where it is. */
+  quiet?: boolean
+  /** Let Claude commit without asking. */
+  mayCommit?: boolean
+}
+
+/** Open a new agent for a card, in its own worktree when that is turned on. Returns what went wrong, if anything. */
+export async function startCard(cardId: string, options: StartOptions = {}): Promise<string | undefined> {
+  const problem = await tryStart(cardId, options)
+  if (problem) notify(problem)
+  return problem
+}
+
+async function tryStart(cardId: string, { isolate: must, ...options }: StartOptions): Promise<string | undefined> {
   const s = useStore.getState()
   const card = s.cards.find((c) => c.id === cardId)
-  if (!card || s.busy) return
+  if (!card || s.busy) return undefined
   const agents = s.agents.filter((a) => a.command)
   const agent = agents.find((a) => a.id === (card.agentId ?? s.cardAgent)) ?? agents.find((a) => a.id === s.cardAgent) ?? agents[0]
-  if (!agent) return notify('Add an agent in Settings first.')
-  const isolate = (s.isolateCards || !!card.group) && (await api.gitProject(card.cwd)) !== null
+  if (!agent) return 'Add an agent in Settings first.'
+  const isolate = (must || s.isolateCards || !!card.group) && (await api.gitProject(card.cwd)) !== null
   // Attempts in the same folder would overwrite each other.
-  if (card.group && !isolate) return notify('Comparing agents needs a git repository with a commit.')
-  await actions.openForCard(card, agent.id, isolate)
+  if (card.group && !isolate) return 'Comparing agents needs a git repository with a commit.'
+  if (must && !isolate) return 'Its project needs a git repository with a commit.'
+  return actions.openForCard(card, agent.id, isolate, options)
 }
 
 export function reopenCard(cardId: string): void {

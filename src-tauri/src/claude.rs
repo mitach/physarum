@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use crate::command::first_word;
+use crate::command::program;
 
 pub fn is_claude(command: &str) -> bool {
-    matches!(first_word(command).to_ascii_lowercase().as_str(), "claude" | "claude.exe" | "claude.cmd")
+    program(command) == "claude"
 }
 
 fn has_flag(command: &str, flags: &[&str]) -> bool {
@@ -60,6 +60,14 @@ pub fn file_args(command: &str, dir: &str) -> Vec<String> {
     vec![format!("--allowedTools=Read(//{}/{rest}/**)", drive.to_ascii_lowercase())]
 }
 
+/// Let Claude commit without asking, which would otherwise stop it when nobody is there.
+pub fn commit_args(command: &str) -> Vec<String> {
+    if !is_claude(command) {
+        return vec![];
+    }
+    ["git add", "git commit"].map(|git| format!("--allowedTools=Bash({git} *)")).into()
+}
+
 /// Offer Claude the task tool, which needs no permission: it only adds to a list.
 pub fn tool_args(command: &str, tools: &Path) -> Vec<String> {
     if !is_claude(command) {
@@ -70,8 +78,7 @@ pub fn tool_args(command: &str, tools: &Path) -> Vec<String> {
 
 /// The same for Codex, which takes it as configuration.
 pub fn codex_tool_args(command: &str, url: &str) -> Vec<String> {
-    let program = first_word(command).trim_matches(['"', '\'']).rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    if !matches!(program.as_str(), "codex" | "codex.exe" | "codex.cmd") {
+    if program(command) != "codex" {
         return vec![];
     }
     let headers = "{X-Physarum-Token='PHYSARUM_TOKEN',X-Physarum-Pane='PHYSARUM_PANE'}";
@@ -102,10 +109,21 @@ mod tests {
     }
 
     #[test]
+    fn claude_is_recognized_wherever_it_is() {
+        for command in ["claude", "Claude.exe -c", r#""C:\my tools\claude.cmd" --model x"#, r"C:\bin\claude.exe"] {
+            assert!(is_claude(command), "{command}");
+        }
+        for command in ["", "claudette", r#"node "C:\claude.exe""#, r"C:\claude\run.exe"] {
+            assert!(!is_claude(command), "{command}");
+        }
+    }
+
+    #[test]
     fn only_agents_that_support_it_get_the_task_tool() {
         let file = Path::new(r"C:\a b\t.json");
         assert_eq!(tool_args("claude --model x", file)[0], r"--mcp-config=C:\a b\t.json");
-        assert!(tool_args("codex", file).is_empty());
+        assert!(tool_args("codex", file).is_empty() && commit_args("codex").is_empty());
+        assert_eq!(commit_args("claude"), ["--allowedTools=Bash(git add *)", "--allowedTools=Bash(git commit *)"]);
         for command in ["codex", r#""C:\npm\codex.cmd" -m x"#] {
             assert_eq!(codex_tool_args(command, "http://x/mcp")[1], "mcp_servers.physarum.url=http://x/mcp");
         }

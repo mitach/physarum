@@ -44,9 +44,12 @@ export function Board({ cwd }: { cwd: string }) {
           <Isolate disabled={branch === null} />
           Give each task its own worktree
         </label>
-        <button className="checks" title={checks || 'Run a command when an agent finishes'} onClick={() => useStore.setState({ dialog: 'checks' })}>
-          {checks ? `Checks: ${checks}` : 'Set up checks...'}
-        </button>
+        <div className="row">
+          <button className="checks grow" title={checks || 'Run a command when an agent finishes'} onClick={() => useStore.setState({ dialog: 'checks' })}>
+            {checks ? `Checks: ${checks}` : 'Set up checks...'}
+          </button>
+          <button title={`Work through tasks while you are away${hint('night')}`} onClick={() => actions.open('night')}>Overnight...</button>
+        </div>
       </footer>
     </aside>
   )
@@ -81,6 +84,7 @@ export function FullBoard() {
         <StartWith />
         <label className="check" title="Each started task gets its own copy of its project"><Isolate /> Own worktree</label>
         <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
+        <button title={`Work through tasks while you are away${hint('night')}`} onClick={() => actions.open('night')}>Overnight</button>
         <button className="primary" title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
         <button className="icon" aria-label="Back to terminals" title="Back to terminals (Esc)" onClick={() => actions.showFullBoard(false)}>×</button>
       </header>
@@ -206,6 +210,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
   const stopped = card.pane && !pane && card.stage !== 'todo' && card.stage !== 'done'
   const model = card.pane ? card.pane.model : card.model
   const tries = useStore((s) => attempt(s.cards, card))
+  const stop = useStore((s) => card.stage === 'waiting' && card.pane && ['failed', 'blocked'].includes(s.activity[card.pane.id]))
   const queue = useStore((s) => {
     const ahead = card.after && paneOf(s, card.after)
     if (!ahead) return null
@@ -245,6 +250,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
         </div>
       )}
       {facts.length > 0 && <small>{facts.join(', ')}</small>}
+      {stop && <small className="error">{card.said || 'An error stopped the agent.'}</small>}
       {queue && <small className="queued">{queue}</small>}
       {card.unsent && <small>Send the task once the agent is ready.</small>}
       {card.stage !== 'todo' && <small><Worked card={card} /></small>}

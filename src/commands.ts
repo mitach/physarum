@@ -49,6 +49,7 @@ export const COMMANDS: Command[] = [
   { id: 'close-tab', group: 'Tabs', title: 'Close tab', keys: 'Ctrl+Shift+KeyQ', run: () => { const w = activeWorkspace(); if (w) actions.requestCloseWorkspace(w.id) } },
   { id: 'task', group: 'Agents', title: 'New task', keys: 'Ctrl+Shift+KeyK', run: () => actions.open('task') },
   { id: 'plan', group: 'Agents', title: 'Plan tasks with AI', keys: 'Ctrl+Shift+KeyY', run: () => actions.open('plan') },
+  { id: 'night', group: 'Agents', title: 'Overnight: work through tasks while you are away', keys: 'Ctrl+Shift+KeyU', run: () => actions.open('night') },
   { id: 'board', group: 'Agents', title: 'Show or hide tasks', keys: 'Ctrl+Shift+KeyL', run: () => actions.toggleBoard() },
   { id: 'full-board', group: 'Agents', title: 'Tasks of all projects', keys: 'Ctrl+Shift+KeyJ', run: () => actions.showFullBoard(!useStore.getState().fullBoard) },
   { id: 'templates', group: 'Agents', title: 'Task templates...', run: () => actions.open('templates') },

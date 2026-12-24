@@ -71,6 +71,7 @@ export function sandbox() {
   // Installed the way npm does it, so the app starts it as it would the real one.
   copyFileSync(join(root, 'tests/fake-agent.mjs'), join(bin, 'agent.mjs'))
   writeFileSync(join(bin, 'codex.cmd'), '@ECHO off\r\nSET "_prog=node"\r\n"%_prog%"  "%dp0%\\agent.mjs" %*\r\n')
+  copyFileSync(join(bin, 'codex.cmd'), join(bin, 'claude.cmd'))
   const command = `node "${join(root, 'tests/fake-agent.mjs')}"`
   const seed = {
     version: 1,
@@ -83,6 +84,8 @@ export function sandbox() {
   }
   writeFileSync(join(data, 'state.json'), JSON.stringify(seed))
   return {
+    /** A Claude whose name gives it away, so it is asked to report its state. */
+    claude: `"${join(bin, 'claude.cmd')}"`,
     project,
     data,
     agents: () => readdirSync(logs).map((f) => ({ id: f.replace('.log', ''), log: readFileSync(join(logs, f), 'utf8') })),

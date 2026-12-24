@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { COMMANDS, keyLabels } from '../commands'
 import { actions, BUILT_IN_AGENTS, useStore } from '../store'
+import type { AlertKind } from '../types'
 import { Modal } from './Modal'
 
 const close = () => useStore.setState({ dialog: null, confirmClose: null })
@@ -21,10 +22,18 @@ export function ConfirmClose({ id }: { id: string }) {
   )
 }
 
+const ALERTS: [AlertKind, string][] = [
+  ['waiting', 'An agent needs you'],
+  ['finished', 'An agent has finished'],
+  ['checks', 'Checks failed'],
+  ['night', 'A night run is over']
+]
+
 export function Settings() {
   const [agents, setAgents] = useState(() => useStore.getState().agents)
   const [shell, setShell] = useState(() => useStore.getState().shell)
   const [agentTasks, setAgentTasks] = useState(() => useStore.getState().agentTasks)
+  const [alerts, setAlerts] = useState(() => useStore.getState().alerts)
   const shells = useStore((s) => s.shells)
   const edit = (i: number, change: Partial<(typeof agents)[number]>) =>
     setAgents(agents.map((a, j) => (i === j ? { ...a, ...change } : a)))
@@ -35,7 +44,7 @@ export function Settings() {
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
-          actions.saveSettings({ shell, agentTasks, agents: agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })) })
+          actions.saveSettings({ shell, agentTasks, alerts, agents: agents.map((a) => ({ ...a, name: a.name.trim(), command: a.command.trim() })) })
           close()
         }}
       >
@@ -63,6 +72,23 @@ export function Settings() {
           <input type="checkbox" checked={agentTasks} onChange={(e) => setAgentTasks(e.target.checked)} />
           Let Claude and Codex add tasks to the board. You still decide what starts.
         </label>
+        <h1 className="section">Notifications</h1>
+        <p>Shown on this PC while Physarum is in the background. A phone can't be connected yet, but your choices are kept for when it can.</p>
+        <table className="alerts">
+          <thead><tr><th /><th>This PC</th><th>Phone (later)</th></tr></thead>
+          <tbody>
+            {ALERTS.map(([kind, name]) => (
+              <tr key={kind}>
+                <td>{name}</td>
+                {(['pc', 'phone'] as const).map((place) => (
+                  <td key={place}>
+                    <input type="checkbox" aria-label={`${name}: ${place === 'pc' ? 'this PC' : 'phone'}`} checked={alerts[kind][place]} onChange={(e) => setAlerts({ ...alerts, [kind]: { ...alerts[kind], [place]: e.target.checked } })} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <div className="buttons">
           <button type="button" onClick={() => useStore.setState({ dialog: 'templates' })}>Task templates</button>
           <button type="button" onClick={() => useStore.setState({ dialog: 'shortcuts' })}>Keyboard shortcuts</button>

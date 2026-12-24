@@ -19,6 +19,17 @@ pub fn first_word(command: &str) -> &str {
     command.split_whitespace().next().unwrap_or("")
 }
 
+/// The name of the program a command starts, without its folder and extension.
+pub fn program(command: &str) -> String {
+    let command = command.trim_start();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(""),
+        None => first_word(command),
+    };
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    [".exe", ".cmd"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name).to_string()
+}
+
 /// Split a plain command line. None when it uses anything only a shell understands.
 fn split(command: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();

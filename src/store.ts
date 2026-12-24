@@ -7,7 +7,7 @@ import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } fr
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -23,6 +23,13 @@ const DEFAULT_TEMPLATES: Template[] = [
   { id: 'tests', name: 'Write tests', text: 'Write tests for the code below. Cover the edge cases, follow the style of the existing tests, and run them.\n' },
   { id: 'refactor', name: 'Clean up code', text: 'Simplify the code below without changing what it does. Run the tests before and after.\n' }
 ]
+
+export const DEFAULT_ALERTS: SavedState['alerts'] = {
+  waiting: { pc: true, phone: true },
+  finished: { pc: true, phone: false },
+  checks: { pc: false, phone: false },
+  night: { pc: true, phone: true }
+}
 
 export const BUILT_IN_AGENTS = new Set(DEFAULT_AGENTS.map((a) => a.id))
 
@@ -77,6 +84,8 @@ export const useStore = create<State>()(() => ({
   checks: {},
   templates: DEFAULT_TEMPLATES,
   agentTasks: true,
+  night: null,
+  alerts: DEFAULT_ALERTS,
   ready: false,
   shells: [],
   dialog: null,
@@ -147,7 +156,7 @@ function newPane(kind: string, cwd: string): Pane {
   if (kind.startsWith('shell:')) return { id: uid(), agentId: 'shell', cwd, shell: kind.slice('shell:'.length) }
   const agentId = kind
   const agent = get().agents.find((a) => a.id === agentId)
-  const isClaude = /^claude(\.exe|\.cmd)?(\s|$)/i.test(agent?.command.trim() ?? '')
+  const isClaude = /^("[^"]*[\\/]|[^\s"]*[\\/]|")?claude(\.exe|\.cmd)?"?(\s|$)/i.test(agent?.command.trim() ?? '')
   return { id: uid(), agentId, cwd, ...(isClaude ? { sessionId: uid() } : {}) }
 }
 
@@ -270,21 +279,29 @@ export const actions = {
     }
   },
 
-  placePane(workspaceId: string, pane: Pane, edge?: Edge): void {
+  /** With `quiet`, whatever has the keyboard keeps it. */
+  placePane(workspaceId: string, pane: Pane, edge?: Edge, quiet = false): void {
     const w = get().workspaces.find((x) => x.id === workspaceId)
     if (!w) return void releaseWorktrees(pane.cwd, [pane])
     patch(w.id, () => ({
       panes: { ...w.panes, [pane.id]: pane },
       // Without a direction, re-tile so panes added in a row stay usable sizes.
       tree: edge ? insert(w.tree, w.focused, pane.id, edge) : grid([...ids(w.tree), pane.id]),
-      focused: pane.id
+      focused: quiet ? (w.focused ?? pane.id) : pane.id
     }))
-    set({ zoomed: null })
+    if (!quiet) set({ zoomed: null })
   },
 
   /** Open a pane in one of its project's tabs, or in a new tab when those are full. */
-  openPane(cwd: string, pane: Pane): void {
+  openPane(cwd: string, pane: Pane, quiet = false): void {
     const s = get()
+    if (quiet) {
+      // A tab that hasn't been opened yet would start all of its agents.
+      const w = s.workspaces.find((w) => s.started[w.id] && sameProject(w.cwd, cwd) && ids(w.tree).length < MAX_PANES)
+      if (w) return actions.placePane(w.id, pane, undefined, true)
+      const { dialog, zoomed, activeId } = s
+      return set({ ...newTabs(s, cwd, folderName(cwd), [[pane]]), ...(activeId ? { dialog, zoomed, activeId } : {}) })
+    }
     if (paneOf(s, pane.id)) return actions.reveal(pane.id)
     const active = activeWorkspace(s)
     const w = [...(active ? [active] : []), ...s.workspaces].find((w) => sameProject(w.cwd, cwd) && ids(w.tree).length < MAX_PANES)
@@ -295,26 +312,29 @@ export const actions = {
   },
 
   /** Open a new agent that begins with a card's task. */
-  async openForCard(card: Card, agentId: string, isolate: boolean): Promise<void> {
-    if (get().busy) return
+  async openForCard(card: Card, agentId: string, isolate: boolean, { note = '', quiet, mayCommit }: { note?: string; quiet?: boolean; mayCommit?: boolean } = {}): Promise<string | undefined> {
+    if (get().busy) return undefined
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
       const pane = await preparePane(agentId, card.cwd, isolate)
       const filesDir = card.files?.[0]?.replace(/\\[^\\]+$/, '')
-      actions.openWith(card, { ...pane, model: card.model, filesDir }, promptFor(card))
+      actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit }, promptFor(card) + note, quiet)
+      return undefined
     } catch (e) {
-      notify(`Could not create a worktree. ${e}`)
+      const problem = `Could not create a worktree. ${e}`
+      notify(problem)
+      return problem
     } finally {
       set({ busy: null })
     }
   },
   /** Open a pane that begins with a prompt about a card. */
-  openWith(card: Card, pane: Pane, prompt: string): void {
+  openWith(card: Card, pane: Pane, prompt: string, quiet = false): void {
     set((s) => ({ prompts: { ...s.prompts, [pane.id]: prompt } }))
     const now = Date.now()
     const tokensFrom = card.pane?.id === pane.id ? card.tokensFrom : now
     actions.patchCard(card.id, { stage: 'working', pane, started: now, tokensFrom, unsent: undefined, after: undefined })
-    actions.openPane(card.cwd, pane)
+    actions.openPane(card.cwd, pane, quiet)
   },
   /** Bring back a card's closed agent with something new to do. */
   reopenWith(card: Card, prompt: string): void {
@@ -558,7 +578,7 @@ export const actions = {
     actions.addCards(w.cwd, [text], { addedBy })
     notify(`${addedBy} added a task: ${text.split('\n', 1)[0].slice(0, 80)}`)
   },
-  saveSettings: (settings: Pick<State, 'agents' | 'shell' | 'agentTasks'>) => set(settings),
+  saveSettings: (settings: Pick<State, 'agents' | 'shell' | 'agentTasks' | 'alerts'>) => set(settings),
   savePreset: (preset: Omit<Preset, 'id'>) =>
     set((s) => ({ presets: [...s.presets.filter((p) => p.name !== preset.name), { ...preset, id: uid() }] })),
   deletePreset: (id: string) => set((s) => ({ presets: s.presets.filter((p) => p.id !== id) }))
@@ -579,7 +599,9 @@ const snapshot = (s: State): SavedState => ({
   isolateCards: s.isolateCards,
   checks: s.checks,
   templates: s.templates,
-  agentTasks: s.agentTasks
+  agentTasks: s.agentTasks,
+  night: s.night,
+  alerts: s.alerts
 })
 
 /** Load saved state, then write changes back shortly after they happen. */
@@ -599,6 +621,13 @@ export async function hydrate(): Promise<void> {
   // Without readable state there is no telling which files are still needed.
   if (saved) api.keepAttachments(cards.flatMap((c) => c.files?.[0]?.split('\\').at(-2) ?? []))
 
+  // The app closed without getting to end its night.
+  const { night } = get()
+  if (night && !night.ended) {
+    const last = Math.max(night.started, ...cards.filter((c) => night.cards.includes(c.id)).map((c) => c.history?.at(-1)?.at ?? 0))
+    set({ night: { ...night, ended: last, reason: 'closed', resting: {} } })
+  }
+
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined
   const save = () => {
@@ -613,6 +642,7 @@ export async function hydrate(): Promise<void> {
   api.onClosing(() => {
     // Count the time worked until now.
     setCards((cards) => cards.map((c) => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c)))
+    set((s) => (s.night && !s.night.ended ? { night: { ...s.night, ended: Date.now(), reason: 'closed', resting: {} } } : s))
     return save()
   })
 }

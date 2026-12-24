@@ -32,6 +32,8 @@ export interface Pane {
   model?: string
   /** Holds files the agent was given. */
   filesDir?: string
+  /** Its agent can commit without asking. */
+  mayCommit?: boolean
   /** Set when the pane works in its own copy of the project. */
   worktree?: { path: string; branch: string }
 }
@@ -79,6 +81,8 @@ export interface Card {
   /** Used by the agent since `tokensFrom`. Only known for Claude. */
   tokens?: Tokens
   tokensFrom?: number
+  /** What the agent said when it last stopped. Only known for Claude. */
+  said?: string
   created: number
   /** When an agent was last given the task. */
   started?: number
@@ -102,6 +106,31 @@ export interface Tokens {
   /** Read again from the cache, which costs far less. */
   cached: number
 }
+
+/** A run through chosen tasks while nobody is there. Kept until the next one is planned. */
+export interface Night {
+  started: number
+  /** When to stop, whatever is left. */
+  until: number
+  cards: string[]
+  atOnce: number
+  /** Claude can commit without asking. */
+  mayCommit: boolean
+  /** Tasks whose agent couldn't be opened. */
+  failed: string[]
+  /** Tasks that were worked on and checked. */
+  finished: string[]
+  /** Tasks sent back once because their checks failed. */
+  fixed: string[]
+  /** Until when agents rest after a usage limit, by agent. */
+  resting: Record<string, number>
+  ended?: number
+  reason?: 'finished' | 'time' | 'stopped' | 'closed'
+  /** Whether you have seen how it went. */
+  seen?: boolean
+}
+
+export type AlertKind = 'waiting' | 'finished' | 'checks' | 'night'
 
 /** Text to start tasks from. */
 export interface Template {
@@ -161,6 +190,9 @@ export interface SavedState {
   templates: Template[]
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
+  night: Night | null
+  /** Where to announce what. */
+  alerts: Record<AlertKind, { pc: boolean; phone: boolean }>
 }
 
 export interface SpawnRequest {
@@ -172,6 +204,7 @@ export interface SpawnRequest {
   prompt?: string
   model?: string
   filesDir?: string
+  mayCommit?: boolean
   canAddTasks: boolean
   shell: string
   cols: number
@@ -180,8 +213,10 @@ export interface SpawnRequest {
 
 /** What an agent says it is doing. */
 export interface AgentEvent {
-  type: 'working' | 'needs-input' | 'done' | 'idle'
+  /** failed: an error stopped it. blocked: so did a usage limit or server problem, which will pass. */
+  type: 'working' | 'needs-input' | 'done' | 'idle' | 'failed' | 'blocked'
   sessionId?: string
+  message?: string | null
 }
 
 /** Raw terminal bytes, or a change in what the pane is running. */

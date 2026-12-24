@@ -1,6 +1,6 @@
 // Stands in for an AI agent: records what it receives, and "works" when asked to.
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
@@ -27,7 +27,26 @@ if (reviewing) {
   handle(line)
 })
 
+// Reports its state like Claude, when told where to.
+const settings = process.argv.find((a) => a.startsWith('--settings='))?.slice(11) ?? (process.argv.includes('--settings') && process.argv[process.argv.indexOf('--settings') + 1])
+async function report(name, extra = {}) {
+  if (!settings) return
+  const [{ hooks: [{ url }] }] = JSON.parse(readFileSync(settings, 'utf8')).hooks[name]
+  const headers = { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN, 'X-Physarum-Pane': process.env.PHYSARUM_PANE }
+  await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, ...extra }) })
+}
+
 function handle(line) {
+  if (settings && line.trim()) {
+    void report('UserPromptSubmit').then(() =>
+      line.startsWith('limit') ? report('StopFailure', { error: 'rate_limit', last_assistant_message: 'Usage limit reached' })
+      : line.startsWith('question') ? report('PermissionRequest')
+      : new Promise((r) => setTimeout(r, 300)).then(() => report('Stop', { last_assistant_message: `I did: ${line}` })))
+  }
+  if (line.startsWith('The project\'s checks failed')) {
+    rmSync('bad.txt')
+    execFileSync('git', ['commit', '-qam', 'Fix the checks'])
+  }
   const [verb, file] = line.split(' ')
   if (verb === 'write' || verb === 'commit') writeFileSync(file, 'agent work')
   if (verb === 'commit') {

@@ -33,6 +33,9 @@ export const api = {
   /** What a Claude conversation used from a moment on. */
   tokensUsed: (session: string, from: number) => invoke<Tokens>('tokens_used', { session, from: new Date(from).toISOString() }),
 
+  /** Stop Windows from going to sleep. */
+  keepAwake: (on: boolean) => invoke<void>('keep_awake', { on }),
+
   /** Null when the folder isn't a git repository with a commit. */
   gitProject: (dir: string) => invoke<{ branch: string | null } | null>('git_project', { dir }),
   createWorktree: (dir: string, label: string) =>
