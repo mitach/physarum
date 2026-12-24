@@ -88,7 +88,7 @@ export function Menu({ menu }: { menu: OpenMenu }) {
     >
       {menu.groups.map((g, i) => (
         <section key={i} role="group" aria-label={g.title}>
-          {g.title && <h3>{g.title}</h3>}
+          {g.title && <h3 role="presentation">{g.title}</h3>}
           {g.items.map((m) => (
             <button
               key={m.label}

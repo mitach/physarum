@@ -125,7 +125,7 @@ export function Settings() {
             <h2>Notifications</h2>
             <p>Shown on this PC while Physarum is in the background. A phone can't be connected yet, but your choices are kept for when it can.</p>
             <table className="alerts">
-              <thead><tr><th /><th>This PC</th><th>Phone (later)</th></tr></thead>
+              <thead><tr><th><span className="unseen">When</span></th><th>This PC</th><th>Phone (later)</th></tr></thead>
               <tbody>
                 {ALERTS.map(([kind, name]) => (
                   <tr key={kind}>

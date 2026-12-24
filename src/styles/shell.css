@@ -5,6 +5,7 @@
 .main-menu { flex: none; width: 34px; min-height: 30px; margin-left: 6px; padding: 0; border-color: transparent; background: none; color: var(--signal); }
 .main-menu[aria-expanded='true'] { background: var(--hover); }
 .tabs { display: flex; flex: 1 1 auto; min-width: 0; gap: 2px; align-items: center; align-self: stretch; }
+.tab-list { display: contents; }
 .tab {
   position: relative;
   display: flex;

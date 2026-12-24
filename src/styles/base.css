@@ -124,7 +124,9 @@ legend { padding: 0; margin-bottom: 6px; color: var(--dim); }
 .buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: var(--s4); }
 .with-button { display: flex; gap: 6px; align-items: flex-end; }
 .with-button button { flex: none; min-height: 32px; }
-.check.inline { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; }
+.check.inline { display: flex; gap: 9px; align-items: flex-start; min-height: 24px; margin-top: 10px; }
+/* For screen readers only. */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .check.off { color: var(--dim); }
 .editable { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editable-input { padding: 1px 6px !important; min-height: 22px !important; }

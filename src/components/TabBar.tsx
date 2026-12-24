@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react'
 import { api } from '../api'
 import { hint, keyLabels } from '../commands'
 import { ids } from '../layout'
@@ -5,6 +6,17 @@ import { actions, agentFor, useStore } from '../store'
 import { Editable } from './Editable'
 import { Icon, Logo } from './Icon'
 import { openMainMenu, openTabMenu } from './MainMenu'
+
+/** Arrows move along the tabs, Enter opens one and Delete closes it. */
+function onTabKey(e: KeyboardEvent<HTMLElement>, id: string): void {
+  if (e.target !== e.currentTarget) return
+  const to = { ArrowLeft: e.currentTarget.previousElementSibling, ArrowRight: e.currentTarget.nextElementSibling, Home: e.currentTarget.parentElement!.firstElementChild, End: e.currentTarget.parentElement!.lastElementChild }[e.key]
+  if (to instanceof HTMLElement) to.focus()
+  else if (e.key === 'Enter' || e.key === ' ') actions.activate(id)
+  else if (e.key === 'Delete') actions.requestCloseWorkspace(id)
+  else return
+  e.preventDefault()
+}
 
 export function TabBar() {
   const state = useStore()
@@ -16,12 +28,16 @@ export function TabBar() {
       <button className="main-menu" aria-label="Main menu" title="Main menu" aria-haspopup="menu" aria-expanded={state.menu?.label === 'Main menu'} data-menu onClick={openMainMenu}>
         <Logo size={20} />
       </button>
-      <div className="tabs" role="tablist" data-tauri-drag-region>
+      <h1 className="unseen">Physarum</h1>
+      <div className="tabs" data-tauri-drag-region>
+        <div className="tab-list" role="tablist" aria-label="Open projects">
         {workspaces.map((w) => (
           <div
             key={w.id}
             role="tab"
             aria-selected={w.id === activeId}
+            tabIndex={w.id === activeId ? 0 : -1}
+            onKeyDown={(e) => onTabKey(e, w.id)}
             className={`tab ${w.id === activeId ? 'active' : ''} ${started[w.id] ? '' : 'asleep'}`}
             draggable
             onDragStart={(e) => e.dataTransfer.setData('application/x-tab', w.id)}
@@ -38,11 +54,13 @@ export function TabBar() {
               ))}
             </span>
             <Editable id={w.id} value={w.name} label="Tab name" onSave={(v) => actions.renameWorkspace(w.id, v)} />
-            <button className="icon" aria-label={`Close ${w.name}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => actions.requestCloseWorkspace(w.id)}>
+            {/* A tab can't hold other controls. With the keyboard, Delete closes it. */}
+            <button className="icon" tabIndex={-1} aria-hidden="true" aria-label={`Close ${w.name}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => actions.requestCloseWorkspace(w.id)}>
               <Icon name="close" size={13} />
             </button>
           </div>
         ))}
+        </div>
         <button className="icon new-tab" aria-label="New tab" title={`New tab${hint('launcher')}`} onClick={() => actions.open('launcher')}>
           <Icon name="add" />
         </button>
