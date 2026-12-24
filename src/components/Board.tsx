@@ -178,7 +178,7 @@ function Columns({ cards, query, onQuery, projects, refresh, showProject, urgent
             <h3>
               <i className="stage-dot" />
               <span className="grow">{name} {here.length > 0 && <span className="count">{here.length}</span>}</span>
-              {id === 'done' && here.length > 0 && <Confirm sure={`Delete these ${here.length}`} onConfirm={() => actions.deleteCards(here.map((c) => c.id))}>Clear...</Confirm>}
+              {id === 'done' && here.length > 0 && <Confirm sure={`Delete these ${here.length}`} onConfirm={() => actions.discardCards(here.map((c) => c.id))}>Clear...</Confirm>}
             </h3>
             {here.map((c) => {
               const project = projects[projectKey(c.cwd)]

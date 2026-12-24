@@ -22,6 +22,11 @@ beside another one, or onto the middle of one to swap them. Drag tabs to reorder
 Right-click a tab, a pane or a task for everything you can do with it, and double-click a
 name to change it. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> finds text in a terminal.
 
+Closed a pane or a tab by mistake, or deleted a task? Press **Undo** in the message, or
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> later on. Panes return to their place with their
+task, and Claude continues its conversation. Other programs start afresh. This works for the
+last 20 things until you close Physarum.
+
 A mix of agents you often open can be saved as a preset when you open a tab. After a
 restart your tabs come back, and Claude continues its conversations.
 
@@ -167,6 +172,7 @@ They change terminals too.
 | --- | --- |
 | Ctrl+Shift+T | New tab: pick a folder, agents and number of tabs |
 | Ctrl+Shift+1, 2, 3, 4, 6, 8 | New tab with that many Claude sessions |
+| Ctrl+Shift+Z | Bring back what you closed or deleted last |
 | Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
 | Ctrl+Shift+D | Add Claude in its own worktree |
 | Ctrl+Shift+M | Review and merge worktrees |

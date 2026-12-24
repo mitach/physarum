@@ -14,6 +14,7 @@ const focusedPane = () => activeWorkspace()?.focused
 
 export const COMMANDS: Command[] = [
   { id: 'launcher', group: 'Open', title: 'New tab...', keys: 'Ctrl+Shift+KeyT', run: () => actions.open('launcher') },
+  { id: 'undo', group: 'Open', title: 'Undo closing or deleting', keys: 'Ctrl+Shift+KeyZ', run: () => void actions.undo() },
   { id: 'palette', group: 'Open', title: 'Command palette', keys: 'Ctrl+Shift+KeyP', run: () => actions.open('palette') },
   ...[1, 2, 3, 4, 6, 8].map(
     (n): Command => ({
@@ -105,7 +106,7 @@ export const hint = (id: string) => {
 
 const ICONS: Record<string, IconName> = {
   launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
-  restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
+  undo: 'undo', restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
   'full-board': 'grid', templates: 'template', team: 'team', inbox: 'bell', report: 'report', usage: 'chart', chores: 'chore', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
 }
 export const iconFor = (id: string): IconName =>

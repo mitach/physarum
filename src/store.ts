@@ -6,6 +6,7 @@ import type { Agent, AgentEvent, Card, Conflict, Job, Pane, Preset, SavedState, 
 import type { OpenMenu } from './components/Menu'
 import { DEFAULT_ROLES } from './roles'
 import { applyTheme } from './themes'
+import { putBack, rejoin } from './undo'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
@@ -73,6 +74,10 @@ export interface State extends SavedState {
   /** The pane that is being searched. */
   finding: string | null
   notice: string | null
+  /** What the notice is about can be undone. */
+  noticeUndo: boolean
+  /** What was closed or deleted last and can come back, such as "the tab demo". */
+  undoable: string | null
   /** Shown while something slow happens. */
   busy: string | null
 }
@@ -123,6 +128,8 @@ export const useStore = create<State>()(() => ({
   renaming: null,
   finding: null,
   notice: null,
+  noticeUndo: false,
+  undoable: null,
   busy: null
 }))
 
@@ -187,10 +194,47 @@ function omit<T>(record: Record<string, T>, keys: string[]): Record<string, T> {
 }
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
-export function notify(notice: string): void {
+export function notify(notice: string, noticeUndo = false): void {
   clearTimeout(noticeTimer)
-  set({ notice })
-  noticeTimer = setTimeout(() => set({ notice: null }), 4000)
+  set({ notice, noticeUndo })
+  noticeTimer = setTimeout(() => set({ notice: null, noticeUndo: false }), noticeUndo ? 8000 : 4000)
+}
+
+/** What can be undone, newest last. `run` returns false when it may work later. Gone when the app closes. */
+const undos: { what: string; run: () => Promise<boolean> }[] = []
+const MAX_UNDOS = 20
+function canUndo(message: string, what: string, run: () => Promise<boolean>): void {
+  undos.push({ what, run })
+  if (undos.length > MAX_UNDOS) undos.shift()
+  set({ undoable: what })
+  notify(message, true)
+}
+
+/** Its old process may still be closing, so a pane that comes back needs a new name for its next one. */
+const renew = (panes: Pane[]) => set((s) => ({ generation: { ...s.generation, ...Object.fromEntries(panes.map((p) => [p.id, Date.now()])) } }))
+
+/** Closed panes as they can be opened again. Their worktree is made anew if closing removed it. */
+async function revive(cwd: string, closed: Pane[], released: Promise<Set<string>>): Promise<Pane[]> {
+  if (!closed.some((p) => p.worktree)) return closed
+  const removed = await released
+  const left = new Set((await api.listWorktrees(cwd)).map((t) => t.path))
+  const made = new Map<string, Awaited<ReturnType<typeof api.createWorktree>>>()
+  const back: Pane[] = []
+  for (const pane of closed) {
+    const { worktree } = pane
+    if (!worktree || (left.has(worktree.path) && !removed.has(worktree.path)) || get().job?.branch === worktree.branch) {
+      back.push(pane)
+      continue
+    }
+    // These started from the branch of a job, which only the lead can do.
+    if (pane.team || pane.lead) continue
+    const fresh = made.get(worktree.path) ?? (await api.createWorktree(cwd, shortBranch(worktree.branch).replace(/-\d+$/, '')))
+    made.set(worktree.path, fresh)
+    // Claude only finds a conversation again in the folder it was held in.
+    const sessionId = pane.sessionId && (fresh.cwd === pane.cwd ? pane.sessionId : uid())
+    back.push({ ...pane, cwd: fresh.cwd, sessionId, worktree: { path: fresh.path, branch: fresh.branch } })
+  }
+  return back
 }
 
 /** Make a pane, in a worktree of its own when asked. Terminals always share the folder. */
@@ -201,11 +245,12 @@ async function preparePane(kind: string, cwd: string, isolate?: boolean): Promis
   return { ...newPane(kind, made.cwd), worktree: { path: made.path, branch: made.branch } }
 }
 
-/** Remove the worktrees of closed panes, except those that still hold work. */
-async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<void> {
+/** Remove the worktrees of closed panes, except those that still hold work. Returns the removed ones. */
+async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<Set<string>> {
   const open = get().workspaces.flatMap((w) => Object.values(w.panes))
   const branches = new Map(closed.flatMap((p) => (p.worktree ? [[p.worktree.branch, p.worktree.path] as const] : [])))
   const kept: string[] = []
+  const removed = new Set<string>()
   for (const [branch, path] of branches) {
     // A job needs its branch even while the lead's pane is closed.
     if (get().job?.branch === branch) continue
@@ -213,9 +258,13 @@ async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<void> {
     // On an error the worktree is still there, so it counts as kept.
     const left = await api.removeWorktree(cwd, branch, false).catch(() => true)
     if (left) kept.push(shortBranch(branch))
-    else actions.forgetWorktree(path)
+    else {
+      removed.add(path)
+      actions.forgetWorktree(path)
+    }
   }
-  if (kept.length) notify(`Kept ${kept.join(', ')}, which still ${kept.length === 1 ? 'has' : 'have'} work in ${kept.length === 1 ? 'it' : 'them'}. Find it under Worktrees.`)
+  if (kept.length) notify(`Kept ${kept.join(', ')}, which still ${kept.length === 1 ? 'has' : 'have'} work in ${kept.length === 1 ? 'it' : 'them'}. Find it under Worktrees.`, get().noticeUndo)
+  return removed
 }
 
 /** Tabs with the given panes, named after `base` and numbered when that is taken. */
@@ -435,6 +484,31 @@ export const actions = {
   setProblem: (id: string, problem?: State['problems'][string]) =>
     set((s) => ({ problems: problem ? { ...s.problems, [id]: problem } : omit(s.problems, [id]) })),
   deleteCards: (gone: string[]) => setCards((cards) => cards.filter((c) => !gone.includes(c.id))),
+  /** Delete cards on the user's word, who can take it back. */
+  discardCards(gone: string[]): void {
+    const before = get().cards
+    const what = gone.length === 1 ? 'the task' : `${gone.length} tasks`
+    actions.deleteCards(gone)
+    canUndo(`Deleted ${what}.`, what, async () => {
+      setCards((cards) => putBack(cards, before, gone))
+      return true
+    })
+  },
+  /** Bring back what was closed or deleted last. */
+  async undo(): Promise<void> {
+    if (get().busy) return
+    const last = undos.pop()
+    if (!last) return notify('There is nothing to undo.')
+    set({ busy: `Bringing back ${last.what}...`, notice: null, noticeUndo: false })
+    try {
+      if (!(await last.run())) undos.push(last)
+    } catch (e) {
+      undos.push(last)
+      notify(`Could not bring back ${last.what}. ${e}`)
+    } finally {
+      set({ busy: null, undoable: undos.at(-1)?.what ?? null })
+    }
+  },
   moveCard: (id: string, stage: Stage, before?: string) => setCards((cards) => moveCard(cards, id, stage, before)),
   followCard(paneId: string, event: AgentEvent['type']): void {
     setCards((cards) => follow(cards, paneId, event))
@@ -476,6 +550,7 @@ export const actions = {
     if (!w) return
     const tree = remove(w.tree, paneId)
     if (!tree) return actions.closeWorkspace(w.id, release)
+    const { cards } = get()
     const order = ids(w.tree)
     const next = order[order.indexOf(paneId) + 1] ?? order[order.indexOf(paneId) - 1]
     setCards((cards) => retire(cards, [w.panes[paneId]]))
@@ -490,7 +565,30 @@ export const actions = {
       generation: omit(s.generation, [paneId]),
       zoomed: s.zoomed === paneId ? null : s.zoomed
     }))
-    if (release) void releaseWorktrees(w.cwd, [w.panes[paneId]])
+    if (!release) return
+    const pane = w.panes[paneId]
+    const released = releaseWorktrees(w.cwd, [pane])
+    const name = pane.title ?? paneName(get(), pane)
+    canUndo(`Closed ${name}.`, name, async () => {
+      const now = get().workspaces.find((x) => x.id === w.id)
+      if (paneOf(get(), paneId)) return true
+      if (now && !hasRoom(now)) return false
+      const [back] = await revive(w.cwd, [pane], released)
+      if (!back) {
+        notify(`${name} was part of a job, so only its lead can start it again.`)
+        return true
+      }
+      renew([back])
+      setCards((all) => rejoin(all, cards, [back]))
+      const place = get().workspaces.find((x) => x.id === w.id)
+      if (place) {
+        if (place.id !== get().activeId) actions.activate(place.id)
+        actions.placePane(place.id, back, 'right')
+        // Exactly where it was, if nothing has moved since.
+        if (place.tree === tree) patch(place.id, () => ({ tree: w.tree }))
+      } else actions.openPane(w.cwd, back)
+      return true
+    })
   },
 
   requestCloseWorkspace(id: string): void {
@@ -502,7 +600,9 @@ export const actions = {
   },
 
   closeWorkspace(id: string, release = true): void {
-    const closing = get().workspaces.find((w) => w.id === id)
+    const { cards, workspaces } = get()
+    const index = workspaces.findIndex((w) => w.id === id)
+    const closing = workspaces[index]
     if (closing) setCards((cards) => retire(cards, Object.values(closing.panes)))
     set((s) => {
       const i = s.workspaces.findIndex((w) => w.id === id)
@@ -521,7 +621,24 @@ export const actions = {
         generation: omit(s.generation, gone)
       }
     })
-    if (closing && release) void releaseWorktrees(closing.cwd, Object.values(closing.panes))
+    if (!closing || !release) return
+    const released = releaseWorktrees(closing.cwd, Object.values(closing.panes))
+    const what = `the tab ${closing.name}`
+    canUndo(`Closed ${what}.`, what, async () => {
+      // One that was opened again from its card has a place already.
+      const panes = (await revive(closing.cwd, Object.values(closing.panes), released)).filter((p) => !paneOf(get(), p.id))
+      if (!panes.length) {
+        notify('Nothing was left to bring back. Its panes are open elsewhere, or were part of a job.')
+        return true
+      }
+      renew(panes)
+      const tree = Object.keys(closing.panes).filter((id) => !panes.some((p) => p.id === id)).reduce(remove, closing.tree)
+      const tab = { ...closing, tree, panes: Object.fromEntries(panes.map((p) => [p.id, p])), focused: panes.find((p) => p.id === closing.focused)?.id ?? panes[0].id }
+      setCards((all) => rejoin(all, cards, panes))
+      set((s) => ({ workspaces: s.workspaces.toSpliced(index, 0, tab) }))
+      actions.activate(tab.id)
+      return true
+    })
   },
 
   activate(id: string): void {

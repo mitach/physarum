@@ -253,7 +253,7 @@ export function TaskDialog() {
           </section>
         )}
         <div className="buttons">
-          {card && <Confirm sure="Delete this task" onConfirm={() => { actions.deleteCards([card.id]); close() }}>Delete...</Confirm>}
+          {card && <Confirm sure="Delete this task" onConfirm={() => { close(); actions.discardCards([card.id]) }}>Delete...</Confirm>}
           <button disabled={!text.trim()} title="Keep this text to start other tasks from" onClick={() => actions.saveTemplate(text.trim())}>Save as template</button>
           <span className="grow" />
           {!card && <button disabled={!ready || many || !!after} title="Ctrl+Enter" onClick={() => save(true)}>{tries.length ? `Add and start all ${tries.length}` : 'Add and start'}</button>}

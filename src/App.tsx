@@ -30,8 +30,8 @@ import { activeWorkspace, useStore } from './store'
 import { TerminalSession } from './terminals'
 
 export function App() {
-  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu } = useStore(
-    useShallow(({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu }) => ({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu }))
+  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, noticeUndo, busy, menu } = useStore(
+    useShallow(({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, noticeUndo, busy, menu }) => ({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, noticeUndo, busy, menu }))
   )
   const board = useStore((s) => s.board)
   const fullBoard = useStore((s) => s.fullBoard)
@@ -41,10 +41,12 @@ export function App() {
   const typing = useStore((s) => s.renaming !== null || s.finding !== null)
 
   useEffect(() => {
+    const isField = (t: EventTarget | null) => (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && !t.closest('.term, .welcome')
     // Capture phase, so shortcuts win over the focused terminal.
     const onKey = (e: KeyboardEvent) => {
       const command = commandFor(e)
-      if (!command) return
+      // In a text field these keys bring back what was typed there, except on the start screen after closing the last tab.
+      if (!command || (command.id === 'undo' && isField(e.target))) return
       const { dialog, confirmClose, fullBoard } = useStore.getState()
       // Pane shortcuts would change terminals you can't see.
       if (fullBoard && command.group === 'Panes') return
@@ -89,6 +91,8 @@ export function App() {
         const s = useStore.getState()
         const at = document.activeElement
         if (s.dialog || s.confirmClose || s.fullBoard || s.menu || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
+        // Losing the focus would take the question back.
+        if (at?.matches('[data-asking]')) return
         const pane = activeWorkspace(s)?.focused
         if (pane) TerminalSession.forPane(pane)?.term.focus()
       })
@@ -131,7 +135,7 @@ export function App() {
       {confirmClose && <ConfirmClose id={confirmClose} />}
       <StatusBar />
       {menu && <Menu menu={menu} />}
-      {(busy || notice) && <Notice text={busy ?? notice ?? ''} busy={busy !== null} />}
+      {(busy || notice) && <Notice text={busy ?? notice ?? ''} busy={busy !== null} undo={noticeUndo} />}
     </div>
   )
 }

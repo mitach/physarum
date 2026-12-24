@@ -10,7 +10,7 @@ export const paneItems = (): MenuItem[] =>
 
 /** The menu behind the logo: the whole app at a glance. */
 export function openMainMenu(e: MouseEvent): void {
-  const { presets, activeId } = useStore.getState()
+  const { presets, activeId, undoable } = useStore.getState()
   const tab = !!activeId
   const needsTab = (items: MenuItem[]) => items.map((i) => ({ ...i, disabled: !tab }))
   openMenu(e, {
@@ -52,7 +52,7 @@ export function openMainMenu(e: MouseEvent): void {
       },
       {
         title: 'Physarum',
-        items: [item('palette', 'search'), item('worktrees', 'branch', 'Worktrees'), item('broadcast', 'broadcast', 'Broadcast a prompt'), item('shortcuts', 'keyboard'), item('settings', 'settings', 'Settings')]
+        items: [{ ...item('undo', 'undo', undoable ? `Bring back ${undoable}` : 'Undo'), disabled: !undoable }, item('palette', 'search'), item('worktrees', 'branch', 'Worktrees'), item('broadcast', 'broadcast', 'Broadcast a prompt'), item('shortcuts', 'keyboard'), item('settings', 'settings', 'Settings')]
       }
     ]
   })
