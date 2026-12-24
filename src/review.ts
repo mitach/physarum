@@ -16,7 +16,7 @@ const MAX_REVIEW = 400_000
 const CHECK_DELAY_MS = 1200
 
 // Colors and cursor movement mean nothing outside a terminal.
-const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').slice(-KEEP)
+export const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').slice(-KEEP)
 
 export const checksFor = (cwd: string): string => get().checks[projectKey(cwd)] ?? ''
 /** Claude and Codex, whose options we know. */
@@ -52,9 +52,13 @@ export function cancelChecks(cardId: string): void {
 
 export function fixChecks(card: Card, quiet = false): boolean {
   const pane = card.pane && paneOf(get(), card.pane.id)
-  if (!pane || !card.check) return false
+  if (!card.check || (!pane && !card.lead)) return false
   const prompt = `The project's checks failed. Fix the cause, not the check itself.\nCommand: ${checksFor(card.cwd)}\nEnd of its output:\n${card.check.output.slice(-FOR_AGENT)}`
-  if (!ask(pane.id, prompt, 'Sent the failed checks to the agent.', quiet)) return false
+  if (card.lead) {
+    actions.tellLead(`${prompt}\nAdd a task for this.`)
+    return true
+  }
+  if (!ask(pane!.id, prompt, 'Sent the failed checks to the agent.', quiet)) return false
   actions.noteOnCard(card.id, 'Sent back to fix the checks')
   return true
 }
@@ -89,6 +93,11 @@ export function cancelReview(card: Card): void {
 export function sendBack(card: Card, comment: string): boolean {
   if (!card.pane) return false
   const s = get()
+  if (card.lead) {
+    actions.tellLead(comment)
+    actions.noteOnCard(card.id, 'Sent back', comment)
+    return true
+  }
   if (paneOf(s, card.pane.id)) {
     if (!ask(card.pane.id, comment, 'Sent back to the agent.')) return false
   } else {
@@ -150,7 +159,7 @@ async function checkFinished(cardId: string): Promise<void> {
   if (card?.stage !== 'review' || !card.pane || !agentFor(get(), card.pane).command || !checksFor(card.cwd)) return
   const { worktree } = card.pane
   if (worktree) {
-    const found = (await api.listWorktrees(card.cwd).catch(() => [])).find((w) => w.path === worktree.path)
+    const found = (await api.listWorktrees(card.base ?? card.cwd).catch(() => [])).find((w) => w.path === worktree.path)
     if (!found || (!found.changed && !found.ahead)) return
   }
   if (cardById(cardId)?.stage === 'review') await runChecks(cardId)

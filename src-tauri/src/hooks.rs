@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use tiny_http::{Header, Method, Response, Server};
+use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::mcp;
 
@@ -42,13 +43,38 @@ pub struct AgentHooks {
     pub tools: PathBuf,
     /// Where the task tool is.
     pub tools_url: String,
-    token: String,
+    keys: Keys,
 }
 
+/// Whose request it is.
+#[derive(Clone)]
+struct Caller {
+    pane: String,
+    lead: bool,
+}
+
+/// A caller for each key. Every agent has its own, so none can speak for another.
+type Keys = Arc<Mutex<HashMap<String, Caller>>>;
+
+/// Called when the lead of a job uses a tool: the pane, the tool, its arguments.
+type OnCall = dyn Fn(&str, &str, &Value) -> Result<String, String> + Send + Sync;
+
 impl AgentHooks {
-    pub fn env(&self, pane: &str) -> [(&'static str, String); 2] {
-        [("PHYSARUM_TOKEN", self.token.clone()), ("PHYSARUM_PANE", pane.to_string())]
+    /// What an agent needs in its environment to be heard.
+    pub fn env(&self, pane: &str, lead: bool) -> Result<(&'static str, String), String> {
+        let mut random = [0u8; 24];
+        getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+        let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        self.keys.lock().unwrap().insert(key.clone(), Caller { pane: pane.to_string(), lead });
+        Ok(("PHYSARUM_TOKEN", key))
     }
+}
+
+fn reply(request: Request, answer: Option<Value>) {
+    let _ = match answer {
+        Some(answer) => request.respond(Response::from_string(answer.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())),
+        None => request.respond(Response::empty(202)),
+    };
 }
 
 fn parse(body: &[u8]) -> Option<AgentEvent> {
@@ -66,19 +92,20 @@ fn parse(body: &[u8]) -> Option<AgentEvent> {
 /// Claude reports its own state through HTTP hooks. Watching its output isn't
 /// enough: its idle screen can animate, and a permission prompt looks like silence.
 /// Replies are always empty, so these hooks never influence what Claude does.
-pub fn start(dir: &Path, on_event: impl Fn(&str, AgentEvent) + Send + 'static, on_task: impl Fn(&str, String) + Send + 'static) -> Result<AgentHooks, Box<dyn std::error::Error + Send + Sync>> {
-    let mut random = [0u8; 24];
-    getrandom::fill(&mut random)?;
-    let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
-
+pub fn start(
+    dir: &Path,
+    on_event: impl Fn(&str, AgentEvent) + Send + 'static,
+    on_task: impl Fn(&str, String) + Send + 'static,
+    on_call: impl Fn(&str, &str, &Value) -> Result<String, String> + Send + Sync + 'static,
+) -> Result<AgentHooks, Box<dyn std::error::Error + Send + Sync>> {
     let server = Server::http("127.0.0.1:0")?;
     let port = server.server_addr().to_ip().ok_or("no local address")?.port();
     let hook = json!({
         "type": "http",
         "url": format!("http://127.0.0.1:{port}/"),
         "timeout": 3,
-        "headers": { "X-Physarum-Token": "$PHYSARUM_TOKEN", "X-Physarum-Pane": "$PHYSARUM_PANE" },
-        "allowedEnvVars": ["PHYSARUM_TOKEN", "PHYSARUM_PANE"]
+        "headers": { "X-Physarum-Token": "$PHYSARUM_TOKEN" },
+        "allowedEnvVars": ["PHYSARUM_TOKEN"]
     });
     let hooks: Map<String, Value> = EVENTS
         .iter()
@@ -98,36 +125,42 @@ pub fn start(dir: &Path, on_event: impl Fn(&str, AgentEvent) + Send + 'static, o
     let server_config = json!({
         "type": "http",
         "url": tools_url,
-        "headers": { "X-Physarum-Token": "${PHYSARUM_TOKEN}", "X-Physarum-Pane": "${PHYSARUM_PANE}" }
+        "headers": { "X-Physarum-Token": "${PHYSARUM_TOKEN}" }
     });
     std::fs::write(&tools, serde_json::to_vec_pretty(&json!({ "mcpServers": { "physarum": server_config } }))?)?;
 
-    let expected = token.clone();
+    let keys = Keys::default();
+    let known = keys.clone();
+    let on_call: Arc<OnCall> = Arc::new(on_call);
     thread::spawn(move || {
         let mut added: HashMap<String, usize> = HashMap::new();
         for mut request in server.incoming_requests() {
-            let header = |name: &'static str| request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string());
-            let allowed = *request.method() == Method::Post && header("X-Physarum-Token").as_deref() == Some(&expected);
-            let Some(pane) = header("X-Physarum-Pane").filter(|_| allowed) else {
+            let key = request.headers().iter().find(|h| h.field.equiv("X-Physarum-Token")).map(|h| h.value.to_string());
+            let caller = key.filter(|_| *request.method() == Method::Post).and_then(|key| known.lock().unwrap().get(&key).cloned());
+            let Some(Caller { pane, lead }) = caller else {
                 let _ = request.respond(Response::empty(403));
                 continue;
             };
             let mut body = Vec::new();
             let read = request.as_reader().take(MAX_BODY).read_to_end(&mut body);
             if request.url() == "/mcp" {
-                let reply = mcp::answer(&body, |task| {
+                if lead {
+                    // Merging takes a while, and other agents shouldn't have to wait for it.
+                    let on_call = on_call.clone();
+                    thread::spawn(move || reply(request, mcp::answer(&body, true, |tool, arguments| on_call(&pane, tool, arguments))));
+                    continue;
+                }
+                let answer = mcp::answer(&body, false, |_, arguments| {
+                    let task = mcp::task_text(arguments)?;
                     let count = added.entry(pane.clone()).or_default();
                     if *count >= MAX_TASKS {
                         return Err("You have added too many tasks. Tell the user about the rest instead.".into());
                     }
                     *count += 1;
                     on_task(&pane, task);
-                    Ok(())
+                    Ok("Added to the board. The user decides when it starts.".into())
                 });
-                let _ = match reply {
-                    Some(reply) => request.respond(Response::from_string(reply.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())),
-                    None => request.respond(Response::empty(202)),
-                };
+                reply(request, answer);
                 continue;
             }
             let _ = request.respond(Response::empty(200));
@@ -138,7 +171,7 @@ pub fn start(dir: &Path, on_event: impl Fn(&str, AgentEvent) + Send + 'static, o
             }
         }
     });
-    Ok(AgentHooks { settings, tools, tools_url, token })
+    Ok(AgentHooks { settings, tools, tools_url, keys })
 }
 
 #[cfg(test)]
@@ -165,9 +198,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (tx, rx) = mpsc::channel();
         let (task_tx, tasks) = mpsc::channel();
-        let hooks = start(dir.path(), move |pane, event| tx.send((pane.to_string(), event)).unwrap(), move |pane, task| task_tx.send((pane.to_string(), task)).unwrap()).unwrap();
+        let hooks = start(dir.path(), move |pane, event| tx.send((pane.to_string(), event)).unwrap(), move |pane, task| task_tx.send((pane.to_string(), task)).unwrap(), |pane, tool, _| Ok(format!("{pane} {tool}"))).unwrap();
+        let (_, key) = hooks.env("p1", false).unwrap();
+        let (_, lead) = hooks.env("boss", true).unwrap();
         let text = std::fs::read_to_string(&hooks.settings).unwrap();
-        assert!(!text.contains(&hooks.token), "token stays out of the file");
+        assert!(!text.contains(&key), "token stays out of the file");
         let settings: Value = serde_json::from_str(&text).unwrap();
         let url = settings["hooks"]["Stop"][0]["hooks"][0]["url"].as_str().unwrap();
         let address = url.trim_start_matches("http://").trim_end_matches('/').to_string();
@@ -175,31 +210,34 @@ mod tests {
         let send = |path: &str, token: &str, body: Value| {
             let body = body.to_string();
             let mut stream = TcpStream::connect(&address).unwrap();
-            write!(stream, "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX-Physarum-Token: {token}\r\nX-Physarum-Pane: p1\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            write!(stream, "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX-Physarum-Token: {token}\r\nX-Physarum-Pane: boss\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             let mut reply = String::new();
             stream.read_to_string(&mut reply).unwrap();
             reply
         };
         let post = |token: &str, event: &str| send("/", token, json!({ "hook_event_name": event, "session_id": "s" }));
         assert!(post("wrong", "Stop").starts_with("HTTP/1.1 403"));
-        let reply = post(&hooks.token, "PermissionRequest");
+        let reply = post(&key, "PermissionRequest");
         assert!(reply.starts_with("HTTP/1.1 200"));
         assert!(reply.ends_with("\r\n\r\n"), "an empty reply leaves the decision to the user");
-        post(&hooks.token, "Stop");
+        post(&key, "Stop");
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let event = |kind| ("p1".to_string(), AgentEvent { kind, session_id: Some("s".into()), message: None });
         assert_eq!(next(), event("needs-input"));
         assert_eq!(next(), event("done"));
         assert!(rx.try_recv().is_err());
 
-        assert!(!std::fs::read_to_string(&hooks.tools).unwrap().contains(&hooks.token));
+        assert!(!std::fs::read_to_string(&hooks.tools).unwrap().contains(&key));
+        let accept = json!({ "id": 1, "method": "tools/call", "params": { "name": "accept_task", "arguments": {} } });
+        assert!(send("/mcp", &lead, accept.clone()).contains("boss accept_task"));
+        assert!(send("/mcp", &key, accept).contains("Not supported"), "naming another pane changes nothing");
         let add = json!({ "id": 1, "method": "tools/call", "params": { "name": "add_task", "arguments": { "title": "Fix it" } } });
         assert!(send("/mcp", "wrong", add.clone()).starts_with("HTTP/1.1 403"));
         for _ in 0..MAX_TASKS {
-            assert!(send("/mcp", &hooks.token, add.clone()).contains("Added to the board"));
+            assert!(send("/mcp", &key, add.clone()).contains("Added to the board"));
         }
-        assert!(send("/mcp", &hooks.token, add).contains("too many"));
+        assert!(send("/mcp", &key, add).contains("too many"));
         assert_eq!(tasks.try_iter().filter(|t| *t == ("p1".to_string(), "Fix it".to_string())).count(), MAX_TASKS);
-        assert!(send("/mcp", &hooks.token, json!({ "method": "notifications/initialized" })).starts_with("HTTP/1.1 202"));
+        assert!(send("/mcp", &key, json!({ "method": "notifications/initialized" })).starts_with("HTTP/1.1 202"));
     }
 }

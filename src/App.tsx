@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Board, FullBoard } from './components/Board'
 import { Broadcast } from './components/Broadcast'
 import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
+import { JobDialog } from './components/JobDialog'
 import { Launcher } from './components/Launcher'
 import { Notice } from './components/Notice'
 import { Palette } from './components/Palette'
@@ -101,6 +102,7 @@ export function App() {
       {dialog === 'worktrees' && <Worktrees />}
       {dialog === 'review' && <ReviewDialog />}
       {dialog === 'checks' && <ChecksDialog />}
+      {dialog === 'job' && <JobDialog />}
       {dialog === 'night' && <NightDialog />}
       {dialog === 'plan' && <PlanDialog />}
       {dialog === 'templates' && <TemplatesDialog />}

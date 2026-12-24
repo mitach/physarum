@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -10,22 +9,24 @@ import { chromium } from 'playwright-core'
 const root = resolve(import.meta.dirname, '..')
 const exe = process.env.PHYSARUM_EXE ?? join(root, 'src-tauri/target/release/physarum.exe')
 
-async function freePort() {
-  const server = createServer().listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const { port } = server.address()
-  await new Promise((r) => server.close(r))
-  return port
-}
-
 /** Start the real app and attach to its WebView2 page. */
 export async function start(data, env = {}) {
-  const port = await freePort()
+  // WebView2 picks a free port and writes it here. Picking one for it can give two suites that
+  // run at the same time the same port, and one of them the other's window.
+  const portFile = join(data, 'webview/EBWebView/DevToolsActivePort')
+  rmSync(portFile, { force: true })
   const child = spawn(exe, {
-    env: { ...process.env, ...env, PHYSARUM_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }
+    env: { ...process.env, ...env, PHYSARUM_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }
   })
   const exited = once(child, 'exit')
 
+  const port = await until('the port', () => {
+    try {
+      return Number(readFileSync(portFile, 'utf8').split('\n')[0])
+    } catch {
+      return 0
+    }
+  })
   const browser = await until('the window', () => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null))
   const page = await until('the page', () => browser.contexts()[0]?.pages()[0])
   const errors = []
@@ -46,6 +47,9 @@ export async function start(data, env = {}) {
           child.kill()
           throw new Error('The app did not close')
         }
+        // WebView2 outlives the window for a moment. It holds on to its files, and would
+        // keep its old port when the app starts again.
+        await until('WebView2 to quit', () => fetch(`http://127.0.0.1:${port}/json/version`).then(() => false, () => true))
       }
     }
   }
@@ -88,7 +92,11 @@ export function sandbox() {
     claude: `"${join(bin, 'claude.cmd')}"`,
     project,
     data,
-    agents: () => readdirSync(logs).map((f) => ({ id: f.replace('.log', ''), log: readFileSync(join(logs, f), 'utf8') })),
+    // Oldest first. Their names are process ids, which say nothing about the order.
+    agents: () =>
+      readdirSync(logs)
+        .map((f) => ({ id: f.replace('.log', ''), at: statSync(join(logs, f)).birthtimeMs, log: readFileSync(join(logs, f), 'utf8') }))
+        .sort((a, b) => a.at - b.at),
     state: () => JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')),
     launch: () => start(data, { FAKE_AGENT_LOGS: logs }),
     clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })

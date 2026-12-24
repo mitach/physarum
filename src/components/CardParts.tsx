@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ask, COMMIT_PROMPT, resolvePrompt } from '../board'
 import { duration, shortCount, workedFor } from '../cards'
 import { fixChecks, mergeCard } from '../review'
-import { actions, paneOf, useStore } from '../store'
+import { actions, paneOf, useStore, type State } from '../store'
 import type { Card, Worktree } from '../types'
 
 /** How long the agent has worked on a card, counting along while it does. */
@@ -45,20 +45,24 @@ export function Problem({ card, target }: { card: Card; target?: string | null }
   )
 }
 
+/** Whether the lead of a running job deals with a card. */
+export const isLed = (s: State, card: Card) => !!card.job && !card.lead && s.job?.id === card.job
+
 /** What can be done with finished work. */
 export function FinishButtons({ card, target, worktree, refresh }: { card: Card; target?: string | null; worktree?: Worktree; refresh: () => Promise<void> }) {
   const pane = useStore((s) => (card.pane ? paneOf(s, card.pane.id) : undefined))
   const conflict = useStore((s) => s.problems[card.id]?.conflict)
   const [merging, setMerging] = useState(false)
   const failed = card.check?.state === 'failed'
+  if (useStore((s) => isLed(s, card))) return <small>The lead of the job deals with this.</small>
   return (
     <>
       {pane && failed && <button onClick={() => fixChecks(card)}>Ask to fix</button>}
-      {pane && !!worktree?.changed && (
+      {pane && !card.lead && !!worktree?.changed && (
         <button onClick={() => ask(pane.id, COMMIT_PROMPT, 'Asked the agent to commit. Merge once it has finished.')}>Ask to commit</button>
       )}
       {pane && conflict && (
-        <button onClick={() => ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
+        <button onClick={() => card.lead ? actions.tellLead(`Merging the job into ${conflict.target} conflicts in ${conflict.files.join(', ')}. Add a task that merges ${conflict.target} into its own branch and resolves this so that both sides are kept. Then finish the job again.`) : ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
       )}
       {worktree && worktree.ahead > 0 && !worktree.changed && (
         <button

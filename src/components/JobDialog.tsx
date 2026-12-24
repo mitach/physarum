@@ -1,0 +1,239 @@
+import { useState } from 'react'
+import { startCard } from '../board'
+import { cardTitle, duration, shortCount } from '../cards'
+import { missing, tasksOf } from '../jobplan'
+import { decide, endJob, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
+import { checksFor, takesModel } from '../review'
+import { actions, activeWorkspace, folderName, knownProjects, paneOf, useStore } from '../store'
+import type { Ask, Card, Job, JobLimits, PlannedTask } from '../types'
+import { CheckState } from './CardParts'
+import { Confirm } from './Confirm'
+import { Modal } from './Modal'
+
+const close = () => useStore.setState({ dialog: null })
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** Give a lead a job, answer it, and see how it goes. */
+export function JobDialog() {
+  const job = useStore((s) => s.job)
+  return (
+    <Modal title="Lead" className="medium">
+      {job ? <Running job={job} /> : <Setup />}
+    </Modal>
+  )
+}
+
+const LEVELS: [JobLimits['level'], string][] = [
+  ['steps', 'Ask me before every step'],
+  ['key', 'Ask me at important points'],
+  ['alone', 'Work alone once I approve the plan']
+]
+
+function Limits({ value, onChange }: { value: JobLimits; onChange: (change: Partial<JobLimits>) => void }) {
+  return (
+    <>
+      <label><span>Agents at the same time</span>
+        <select value={value.atOnce} onChange={(e) => onChange({ atOnce: +e.target.value })}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n}>{n}</option>)}</select>
+      </label>
+      <label><span>Pause after (minutes)</span>
+        <input type="number" min={1} value={value.minutes ?? ''} placeholder="No limit" onChange={(e) => onChange({ minutes: +e.target.value || undefined })} />
+      </label>
+      <label><span>Pause after (thousand tokens)</span>
+        <input type="number" min={1} value={value.maxTokens ? value.maxTokens / 1000 : ''} placeholder="No limit" onChange={(e) => onChange({ maxTokens: +e.target.value * 1000 || undefined })} />
+      </label>
+    </>
+  )
+}
+
+function Setup() {
+  const agents = useStore((s) => s.agents).filter((a) => takesModel(a.command))
+  const projects = knownProjects()
+  const [cwd, setCwd] = useState(() => useStore.getState().boardProject ?? activeWorkspace()?.cwd ?? projects[0])
+  const [goal, setGoal] = useState('')
+  const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
+  const [model, setModel] = useState('')
+  const [worker, setWorker] = useState(agents[0]?.id ?? '')
+  const [limits, setLimits] = useState<JobLimits>({ level: 'key', atOnce: 3, mayCommit: true, mayEdit: false })
+  const [error, setError] = useState('')
+  const busy = useStore((s) => s.busy !== null)
+  const set = (change: Partial<JobLimits>) => setLimits({ ...limits, ...change })
+  const names = agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)
+  return (
+    <>
+      <h1>Give a lead a job</h1>
+      <p>Describe something big. A lead agent splits it up, has other agents do the parts, reviews their work and combines it on a branch of its own. You approve the plan first, and merge the result yourself.</p>
+      <textarea data-autofocus rows={6} value={goal} aria-label="Goal" placeholder="Add user accounts, with sign up, login and a profile page..." onChange={(e) => setGoal(e.target.value)} />
+      <div className="fields">
+        {projects.length > 1 && (
+          <label><span>Project</span>
+            <select value={cwd} onChange={(e) => setCwd(e.target.value)}>{projects.map((p) => <option key={p} value={p} title={p}>{folderName(p)}</option>)}</select>
+          </label>
+        )}
+        <label><span>Lead</span><select value={agentId} onChange={(e) => setAgentId(e.target.value)}>{names}</select></label>
+        <label><span>Lead's model</span><input value={model} spellCheck={false} placeholder="Its default model" onChange={(e) => setModel(e.target.value)} /></label>
+        <label><span>Agents for the tasks</span><select value={worker} onChange={(e) => setWorker(e.target.value)}>{names}</select></label>
+        <label><span>Freedom</span>
+          <select value={limits.level} onChange={(e) => set({ level: e.target.value as JobLimits['level'] })}>{LEVELS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+        </label>
+        <Limits value={limits} onChange={set} />
+      </div>
+      <label className="check inline">
+        <input type="checkbox" checked={limits.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
+        Let Claude's agents commit their own work without asking
+      </label>
+      <label className="check inline">
+        <input type="checkbox" checked={limits.mayEdit} onChange={(e) => set({ mayEdit: e.target.checked })} />
+        Let Claude's agents edit files in their own worktrees without asking
+      </label>
+      <p className="tip notes-top">
+        Agents ask you about everything else they normally ask about, and the lead can't answer that for you.
+        {cwd && !checksFor(cwd) && ' No checks are set up for this project, so nothing tests the work automatically.'} A job uses more tokens than one agent would.
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="buttons">
+        <button className="primary" disabled={!goal.trim() || !cwd || !agentId || busy} onClick={async () => setError((await startJob({ ...limits, cwd, goal: goal.trim(), agentId, model: model.trim() || undefined, worker })) ?? '')}>Start the lead</button>
+      </div>
+    </>
+  )
+}
+
+const STATE: Record<Job['state'], string> = { planning: 'The lead is planning', working: 'Working', paused: 'Paused', ready: 'Ready for your review' }
+
+function Running({ job }: { job: Job }) {
+  const state = useStore()
+  const card = state.cards.find((c) => c.id === job.id)
+  const tasks = tasksOf(state.cards, job)
+  const [message, setMessage] = useState('')
+  const [limits, setLimits] = useState<Partial<JobLimits>>({})
+  const done = tasks.filter((c) => c.stage === 'done').length
+  const chat = card?.pane && paneOf(state, card.pane.id)
+  const over = (job.why === 'time' && job.minutes === (limits.minutes ?? job.minutes)) || (job.why === 'tokens' && job.maxTokens === (limits.maxTokens ?? job.maxTokens))
+  return (
+    <>
+      <h1>{STATE[job.state]}</h1>
+      <p title={card?.text}>
+        {card && cardTitle(card)}
+        <br />
+        {tasks.length > 0 && `${done} of ${tasks.length} tasks accepted, `}{duration(job.time)}{job.minutes && ` of ${job.minutes} min`}{job.tokens > 0 && `, ${shortCount(job.tokens)}${job.maxTokens ? ` of ${shortCount(job.maxTokens)}` : ''} Claude tokens`}
+      </p>
+      {job.state === 'paused' && (
+        <section className="night-group">
+          <p>{WHY[job.why ?? 'you']} {over && 'Raise the limit to go on.'}</p>
+          <div className="fields"><Limits value={{ ...job, ...limits }} onChange={(change) => setLimits({ ...limits, ...change })} /></div>
+        </section>
+      )}
+      {job.asks.map((a) => <Request key={a.id} ask={a} />)}
+      {job.state === 'ready' && card && (
+        <section className="night-group">
+          {card.said && <blockquote>{card.said}</blockquote>}
+          <CheckState card={card} />
+          <div className="buttons"><button className="primary" onClick={() => actions.reviewCard(card.id)}>Review and merge</button></div>
+        </section>
+      )}
+      {tasks.length > 0 && (
+        <section className="night-group" aria-label="Tasks">
+          <h2>Tasks</h2>
+          {tasks.map((c) => <Task key={c.id} card={c} job={job} />)}
+        </section>
+      )}
+      <section className="night-group">
+        <h2>Tell the lead something</h2>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!message.trim()) return
+            tellLead(message.trim())
+            setMessage('')
+          }}
+        >
+          <input className="grow" aria-label="Message to the lead" value={message} placeholder="Use the existing button styles" onChange={(e) => setMessage(e.target.value)} />
+          <button disabled={!message.trim()}>Send</button>
+          {chat && <button type="button" onClick={() => actions.reveal(chat.id)}>Open its terminal</button>}
+        </form>
+        {job.news.length > 0 && job.state !== 'paused' && <p className="tip">{job.news.length} {job.news.length === 1 ? 'message waits' : 'messages wait'} until the lead is free and you aren't typing in its terminal.</p>}
+      </section>
+      <details className="night-group">
+        <summary>What happened</summary>
+        {job.log.toReversed().map((l, i) => <small key={i}>{clock(l.at)} {l.text}</small>)}
+      </details>
+      <div className="buttons">
+        <Confirm sure="End it and keep what was made" onConfirm={() => { endJob(); close() }}>End job...</Confirm>
+        <span className="grow" />
+        {job.state === 'paused'
+          ? <button className="primary" disabled={over} onClick={() => resumeJob(limits)}>Continue</button>
+          : job.state !== 'ready' && <button onClick={() => pauseJob('you')}>Pause everything</button>}
+      </div>
+    </>
+  )
+}
+
+function Task({ card, job }: { card: Card; job: Job }) {
+  const state = useStore()
+  const waits = missing(state.cards, card)
+  const asking = card.pane && state.activity[card.pane.id] === 'needs-input'
+  const text =
+    card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : job.level === 'steps' ? 'Ready to start' : 'Next')
+    : card.stage === 'working' ? 'Being worked on'
+    : card.stage === 'waiting' ? (asking ? 'Needs your permission' : 'Stopped')
+    : card.stage === 'review' ? 'The lead reviews it'
+    : 'Accepted'
+  return (
+    <div className="row job-task">
+      <strong>{card.task}</strong>
+      <span className="grow">{cardTitle(card)}</span>
+      <small className={asking ? 'error' : ''}>{text}</small>
+      {card.stage === 'todo' && !waits.length && job.level === 'steps' && job.state === 'working' && <button disabled={state.busy !== null} onClick={() => void startCard(card.id, { quiet: true })}>Start</button>}
+      {card.pane && card.stage !== 'done' && paneOf(state, card.pane.id) && <button onClick={() => actions.reveal(card.pane!.id)}>Terminal</button>}
+    </div>
+  )
+}
+
+const TITLES: Record<Ask['kind'], string> = { plan: 'The plan', change: 'A change to the plan', accept: 'Merge into the job', question: 'A question' }
+
+/** Something the lead waits for. */
+function Request({ ask }: { ask: Ask }) {
+  const [comment, setComment] = useState('')
+  const [tasks, setTasks] = useState(() => (ask.tasks ?? []).map((t) => ({ ...t, on: true })))
+  const chosen = tasks.filter((t) => t.on && t.title.trim()).map(({ on: _, ...t }): PlannedTask => t)
+  const edit = (i: number, change: Partial<(typeof tasks)[number]>) => setTasks(tasks.map((t, j) => (i === j ? { ...t, ...change } : t)))
+  const { change } = ask
+  return (
+    <section className="request" aria-label={TITLES[ask.kind]}>
+      <h2>{TITLES[ask.kind]}{ask.task && `: ${ask.task}`}</h2>
+      <p>{ask.text}</p>
+      {tasks.map((t, i) => (
+        <div className="planned" key={t.id}>
+          <input type="checkbox" aria-label={`Include ${t.id}`} checked={t.on} onChange={() => edit(i, { on: !t.on })} />
+          <div className="grow">
+            <input aria-label={`Title of ${t.id}`} value={t.title} onChange={(e) => edit(i, { title: e.target.value })} />
+            <details>
+              <summary>{t.id}{t.after.length > 0 && `, after ${t.after.join(', ')}`}</summary>
+              <textarea aria-label={`Details of ${t.id}`} rows={5} value={t.details} onChange={(e) => edit(i, { details: e.target.value })} />
+            </details>
+          </div>
+        </div>
+      ))}
+      {change && (
+        <ul>
+          {change.add.map((t) => <li key={t.id} title={t.details}>Add {t.id}: {t.title}</li>)}
+          {change.change.map((t) => <li key={t.id} title={t.details}>Change {t.id}: {t.title}</li>)}
+          {change.drop.map((id) => <li key={id}>Drop {id}</li>)}
+        </ul>
+      )}
+      <textarea rows={2} aria-label={ask.kind === 'question' ? 'Your answer' : 'Comment'} placeholder={ask.kind === 'question' ? 'Your answer' : 'Comment, or what should be different'} value={comment} onChange={(e) => setComment(e.target.value)} />
+      <div className="buttons">
+        {ask.kind === 'question' ? (
+          <button className="primary" disabled={!comment.trim()} onClick={() => void decide(ask, true, comment)}>Answer</button>
+        ) : (
+          <>
+            <button onClick={() => void decide(ask, false, comment)}>Decline</button>
+            <button className="primary" disabled={ask.kind === 'plan' && !chosen.length} onClick={() => void decide(ask, true, comment, ask.kind === 'plan' ? chosen : undefined)}>
+              {ask.kind === 'plan' ? `Approve ${chosen.length} ${chosen.length === 1 ? 'task' : 'tasks'}` : 'Approve'}
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}

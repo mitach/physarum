@@ -48,6 +48,7 @@ api.onAgentEvent((id, event) => live.get(id)?.report(event))
 api.onAgentTask((id, task) => actions.taskFromAgent(id.split(':')[0], task))
 api.onNotificationClick((open) => {
   if (open === 'night') useStore.setState({ dialog: 'night' })
+  else if (open === 'job') useStore.setState({ dialog: 'job' })
   else actions.reveal(open)
 })
 
@@ -66,6 +67,10 @@ export class TerminalSession {
   private reports = false
   private agentQuit = false
   private dead = false
+  private starting = true
+  /** Someone has typed something without sending it. */
+  private drafting = false
+  private pasting = false
   private disposed = false
 
   constructor(
@@ -93,6 +98,7 @@ export class TerminalSession {
         return
       }
       this.quietFor(ECHO_MS)
+      if (!this.pasting) this.noticeTyping(data)
       api.write(this.ptyId, data)
     })
     this.term.onResize(({ cols, rows }) => {
@@ -120,6 +126,25 @@ export class TerminalSession {
     return !this.agentQuit && !this.dead
   }
 
+  get isStarting(): boolean {
+    return this.starting
+  }
+  /** Sending a message now would send what someone is typing along with it. */
+  get isDrafting(): boolean {
+    return this.drafting
+  }
+
+  private noticeTyping(data: string): void {
+    // Enter sends it, and Ctrl+C, Ctrl+U and Esc clear it. Other sequences are keys such as arrows.
+    if (/^[\r\x03\x15\x1b]$/.test(data)) this.drafting = false
+    else if (!data.startsWith('\x1b') || data.startsWith('\x1b[200~')) this.drafting = true
+  }
+
+  /** Stop what the agent is doing, the way a person would. */
+  interrupt(): void {
+    if (this.hasAgent) api.write(this.ptyId, '\x1b')
+  }
+
   private async start(): Promise<void> {
     const state = useStore.getState()
     const pane = state.workspaces.find((w) => w.panes[this.paneId])?.panes[this.paneId]
@@ -139,6 +164,8 @@ export class TerminalSession {
           model: pane.model,
           filesDir: pane.filesDir,
           mayCommit: pane.mayCommit,
+          mayEdit: pane.mayEdit,
+          lead: pane.lead,
           canAddTasks: state.agentTasks,
           shell: pane.shell ?? state.shell,
           cols,
@@ -160,6 +187,7 @@ export class TerminalSession {
       this.term.writeln(`\x1b[31m${e}\x1b[0m`)
       return this.markDead()
     } finally {
+      this.starting = false
       const card = !sent && currentCard(useStore.getState().cards, this.paneId)
       if (prompt && card) actions.patchCard(card.id, { stage: 'waiting', unsent: prompt })
     }
@@ -193,7 +221,9 @@ export class TerminalSession {
   /** Paste a prompt and submit it. */
   submit(text: string): void {
     if (this.dead) return
+    this.pasting = true
     this.term.paste(text)
+    this.pasting = false
     // Agents treat an Enter arriving with the paste as a newline inside it.
     setTimeout(() => {
       if (!this.dead) api.write(this.ptyId, '\r')
@@ -245,7 +275,8 @@ export class TerminalSession {
   report(event: AgentEvent): void {
     if (event.sessionId) actions.setSession(this.paneId, event.sessionId)
     const card = event.message && currentCard(useStore.getState().cards, this.paneId)
-    if (card && card.stage !== 'done') actions.patchCard(card.id, { said: event.message! })
+    // A lead sums up its job itself.
+    if (card && card.stage !== 'done' && !card.lead) actions.patchCard(card.id, { said: event.message! })
     actions.setActivity(this.paneId, event.type)
     if (event.type === 'working') actions.setStatus(this.paneId, 'working')
     else if (event.type === 'idle') actions.setStatus(this.paneId, 'quiet')

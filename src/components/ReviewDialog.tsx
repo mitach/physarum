@@ -28,7 +28,9 @@ function Review({ card }: { card: Card }) {
   const all = useStore((s) => s.cards)
   const attempts = card.group ? all.filter((c) => c.group === card.group && c.pane).toSorted((a, b) => a.created - b.created) : []
   const reviewers = agents.filter((a) => takesModel(a.command))
-  const { branch: target, worktrees, refresh } = useProject(card.cwd, card.stage)
+  // Parts of a job are compared with what the job has so far.
+  const base = card.base ?? card.cwd
+  const { branch: target, worktrees, refresh } = useProject(base, card.stage)
   const [reviewer, setReviewer] = useState(reviewers[0]?.id)
   const [comment, setComment] = useState('')
   const [changes, setChanges] = useState<{ patch: string; truncated: boolean } | null>(null)
@@ -38,8 +40,8 @@ function Review({ card }: { card: Card }) {
   const worktree = worktrees.find((w) => w.path === own?.path)
 
   useEffect(() => {
-    api.listChanges(card.cwd, own?.branch).then(setChanges, (e) => setError(String(e)))
-  }, [card.cwd, own?.branch])
+    api.listChanges(base, own?.branch).then(setChanges, (e) => setError(String(e)))
+  }, [base, own?.branch])
   const files = useMemo(() => parseDiff(changes?.patch ?? ''), [changes])
   const open = useMemo(() => {
     let lines = 0
@@ -88,6 +90,12 @@ function Review({ card }: { card: Card }) {
         {changes?.truncated && <p>There are more changes than can be shown here.</p>}
       </div>
       <aside>
+        {card.said && (
+          <section>
+            <h2>What its agent says</h2>
+            <blockquote>{card.said}</blockquote>
+          </section>
+        )}
         <section>
           <h2>Checks</h2>
           {command ? <p className="mono">{command}</p> : <p>Set a command such as your tests to run when an agent finishes.</p>}

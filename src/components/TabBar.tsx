@@ -46,6 +46,7 @@ export function TabBar() {
             {waiting} waiting
           </button>
         )}
+        {state.job && <button className={state.job.asks.length || state.job.state === 'ready' ? 'waiting' : ''} onClick={() => actions.open('job')}>{state.job.state === 'ready' ? 'Job ready' : state.job.asks.length ? 'Lead needs you' : state.job.state === 'paused' ? 'Job paused' : 'Job running'}</button>}
         {state.night && !state.night.ended && <button className="waiting" onClick={() => actions.open('night')}>Night run</button>}
         {state.night?.ended && !state.night.seen && <button className="waiting" onClick={() => actions.open('night')}>Night summary</button>}
         <button title={`Show or hide tasks${hint('board')}`} aria-pressed={state.board} onClick={actions.toggleBoard}>Tasks</button>

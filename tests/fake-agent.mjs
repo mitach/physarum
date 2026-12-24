@@ -12,6 +12,11 @@ const id = `physarum-fake-${randomUUID()}`
 const log = join(process.env.FAKE_AGENT_LOGS, `${id}.log`)
 createServer().listen(`\\\\.\\pipe\\${id}`, () => appendFileSync(log, `started\ncwd:${process.cwd()}\nargs:${process.argv.slice(2).join(' ')}\n`)).unref()
 console.log(`fake agent ${process.pid}`)
+// Its terminal is gone by the time anyone looks at why a test failed.
+process.on('uncaughtException', (e) => {
+  appendFileSync(log, `crashed:${e.stack}\n${e.stderr ?? ''}\n`)
+  process.exit(1)
+})
 // Reviews answer a prompt from their input and stop.
 const reviewing = process.argv[2] === 'exec'
 if (reviewing) {
@@ -27,12 +32,25 @@ if (reviewing) {
   handle(line)
 })
 
+async function useTool(name, args) {
+  const config = process.argv.find((a) => a.startsWith('--mcp-config='))?.slice(13)
+  const url = config ? JSON.parse(readFileSync(config, 'utf8')).mcpServers.physarum.url : process.argv.find((a) => a.startsWith('mcp_servers.physarum.url=')).split('url=')[1]
+  const reply = await fetch(url, {
+    method: 'POST',
+    headers: { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+  })
+  const text = (await reply.json()).result?.content[0].text ?? 'refused'
+  appendFileSync(log, `${name}:${text}\n`)
+  console.log(text.slice(0, 200))
+}
+
 // Reports its state like Claude, when told where to.
 const settings = process.argv.find((a) => a.startsWith('--settings='))?.slice(11) ?? (process.argv.includes('--settings') && process.argv[process.argv.indexOf('--settings') + 1])
 async function report(name, extra = {}) {
   if (!settings) return
   const [{ hooks: [{ url }] }] = JSON.parse(readFileSync(settings, 'utf8')).hooks[name]
-  const headers = { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN, 'X-Physarum-Pane': process.env.PHYSARUM_PANE }
+  const headers = { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN }
   await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, ...extra }) })
 }
 
@@ -50,8 +68,8 @@ function handle(line) {
   const [verb, file] = line.split(' ')
   if (verb === 'write' || verb === 'commit') writeFileSync(file, 'agent work')
   if (verb === 'commit') {
-    execFileSync('git', ['add', '-A'])
-    execFileSync('git', ['commit', '-qm', `Add ${file}`])
+    execFileSync('git', ['add', '-A'], { stdio: 'pipe' })
+    execFileSync('git', ['commit', '-qm', `Add ${file}`], { stdio: 'pipe' })
     console.log('committed')
   }
   const target = line.match(/^Merge (\S+) into your current branch/)?.[1]
@@ -64,13 +82,12 @@ function handle(line) {
       execFileSync('git', ['commit', '-qam', 'Resolve conflicts'])
     }
   }
-  if (verb === 'addtask') {
-    const url = process.argv.find((a) => a.startsWith('mcp_servers.physarum.url=')).split('url=')[1]
-    fetch(url, {
-      method: 'POST',
-      headers: { 'X-Physarum-Token': process.env.PHYSARUM_TOKEN, 'X-Physarum-Pane': process.env.PHYSARUM_PANE },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_task', arguments: { title: line.slice(8), details: 'Found on the way' } } })
-    }).then(async (r) => console.log(await r.text()))
+  if (verb === 'addtask') void useTool('add_task', { title: line.slice(8), details: 'Found on the way' })
+  // For a lead: "tool <name> <arguments as JSON>".
+  if (verb === 'tool') void useTool(file, JSON.parse(line.slice(6 + file.length) || '{}'))
+  if (line.startsWith('Commit all of your work')) {
+    execFileSync('git', ['add', '-A'], { stdio: 'pipe' })
+    execFileSync('git', ['commit', '-qm', 'Commit the rest'], { stdio: 'pipe' })
   }
   if (line === 'quit') process.exit()
   if (line !== 'work') return

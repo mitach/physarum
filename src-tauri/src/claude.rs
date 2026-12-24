@@ -51,13 +51,18 @@ pub fn hook_args(command: &str, settings: &Path) -> Vec<String> {
     vec!["--settings".into(), settings.to_string_lossy().into_owned()]
 }
 
+/// A folder the way Claude writes it in its rules: C:\files is //c/files.
+fn rule_path(dir: &str) -> Option<String> {
+    let dir = dir.replace('\\', "/");
+    let (drive, rest) = dir.trim_end_matches('/').split_once(":/")?;
+    Some(format!("//{}/{rest}/**", drive.to_ascii_lowercase()))
+}
+
 /// Let Claude read the files attached to its task without asking. Adding their folder
 /// to the session would grant more, and makes Claude ask whether it can be trusted.
 pub fn file_args(command: &str, dir: &str) -> Vec<String> {
-    // Claude writes C:\files as //c/files in its rules.
-    let dir = dir.replace('\\', "/");
-    let Some((drive, rest)) = dir.split_once(":/").filter(|_| is_claude(command)) else { return vec![] };
-    vec![format!("--allowedTools=Read(//{}/{rest}/**)", drive.to_ascii_lowercase())]
+    let path = rule_path(dir).filter(|_| is_claude(command));
+    path.map(|p| format!("--allowedTools=Read({p})")).into_iter().collect()
 }
 
 /// Let Claude commit without asking, which would otherwise stop it when nobody is there.
@@ -68,12 +73,30 @@ pub fn commit_args(command: &str) -> Vec<String> {
     ["git add", "git commit"].map(|git| format!("--allowedTools=Bash({git} *)")).into()
 }
 
+/// Let Claude edit files in its folder without asking. A permission mode would do that
+/// too, but would replace the one the user has chosen.
+pub fn edit_args(command: &str, dir: &str) -> Vec<String> {
+    let path = rule_path(dir).filter(|_| is_claude(command));
+    path.map(|p| format!("--allowedTools=Edit({p})")).into_iter().collect()
+}
+
+/// The lead of a job plans and reviews, and leaves changing files to others.
+pub fn lead_args(command: &str) -> Vec<String> {
+    if is_claude(command) {
+        return vec!["--disallowedTools=Edit,Write,NotebookEdit".into()];
+    }
+    if program(command) != "codex" || has_flag(command, &["-s", "--sandbox", "--full-auto", "--dangerously-bypass-approvals-and-sandbox"]) {
+        return vec![];
+    }
+    vec!["--sandbox=read-only".into()]
+}
+
 /// Offer Claude the task tool, which needs no permission: it only adds to a list.
 pub fn tool_args(command: &str, tools: &Path) -> Vec<String> {
     if !is_claude(command) {
         return vec![];
     }
-    vec![format!("--mcp-config={}", tools.display()), "--allowedTools=mcp__physarum__add_task".into()]
+    vec![format!("--mcp-config={}", tools.display()), "--allowedTools=mcp__physarum".into()]
 }
 
 /// The same for Codex, which takes it as configuration.
@@ -81,7 +104,7 @@ pub fn codex_tool_args(command: &str, url: &str) -> Vec<String> {
     if program(command) != "codex" {
         return vec![];
     }
-    let headers = "{X-Physarum-Token='PHYSARUM_TOKEN',X-Physarum-Pane='PHYSARUM_PANE'}";
+    let headers = "{X-Physarum-Token='PHYSARUM_TOKEN'}";
     ["-c".into(), format!("mcp_servers.physarum.url={url}"), "-c".into(), format!("mcp_servers.physarum.env_http_headers={headers}")].into()
 }
 
@@ -106,6 +129,15 @@ mod tests {
         assert_eq!(file_args("claude", r"C:\data dir\files"), ["--allowedTools=Read(//c/data dir/files/**)"]);
         assert_eq!(file_args("claude", r"D:/data\files"), ["--allowedTools=Read(//d/data/files/**)"]);
         assert!(file_args("codex", r"C:\files").is_empty());
+    }
+
+    #[test]
+    fn permissions_follow_the_command() {
+        assert_eq!(edit_args("claude", r"D:\my repo\job-1\"), ["--allowedTools=Edit(//d/my repo/job-1/**)"]);
+        assert!(edit_args("codex", r"D:\x").is_empty());
+        assert_eq!(lead_args("codex -m x"), ["--sandbox=read-only"]);
+        assert!(lead_args("codex -s workspace-write").is_empty() && lead_args("aider").is_empty());
+        assert!(lead_args("claude")[0].contains("Write"));
     }
 
     #[test]

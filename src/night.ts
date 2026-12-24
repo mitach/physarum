@@ -47,9 +47,7 @@ export const wakeAgents = () => change({ resting: Object.fromEntries(Object.keys
 
 /** Restart an agent that hit a limit. Its terminal may be showing a menu, where typing could choose something. */
 function resume(card: Card): void {
-  const { id } = card.pane!
-  useStore.setState((s) => ({ prompts: { ...s.prompts, [id]: 'Continue with the task where you left off.' } }))
-  actions.restartPane(id)
+  actions.restartWith(card.pane!.id, 'Continue with the task where you left off.')
   actions.patchCard(card.id, { stage: 'working' })
 }
 

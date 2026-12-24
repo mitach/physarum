@@ -2,12 +2,12 @@ import { create } from 'zustand'
 import { api } from './api'
 import type { Plan } from './plan'
 import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
-import type { Agent, AgentEvent, Card, Conflict, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
+import type { Agent, AgentEvent, Card, Conflict, Job, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | null
 
 export const MAX_PANES = 16
 const FONT = { min: 8, max: 28, initial: 13 }
@@ -38,7 +38,7 @@ export const shortBranch = (branch: string) => branch.replace(/^physarum\//, '')
 const uid = () => crypto.randomUUID()
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
 
-interface State extends SavedState {
+export interface State extends SavedState {
   ready: boolean
   shells: Shell[]
   dialog: Dialog
@@ -85,6 +85,7 @@ export const useStore = create<State>()(() => ({
   templates: DEFAULT_TEMPLATES,
   agentTasks: true,
   night: null,
+  job: null,
   alerts: DEFAULT_ALERTS,
   ready: false,
   shells: [],
@@ -187,6 +188,8 @@ async function releaseWorktrees(cwd: string, closed: Pane[]): Promise<void> {
   const branches = new Map(closed.flatMap((p) => (p.worktree ? [[p.worktree.branch, p.worktree.path] as const] : [])))
   const kept: string[] = []
   for (const [branch, path] of branches) {
+    // A job needs its branch even while the lead's pane is closed.
+    if (get().job?.branch === branch) continue
     if (open.some((p) => p.cwd === path || p.cwd.startsWith(`${path}\\`))) continue
     // On an error the worktree is still there, so it counts as kept.
     const left = await api.removeWorktree(cwd, branch, false).catch(() => true)
@@ -297,7 +300,9 @@ export const actions = {
     const s = get()
     if (quiet) {
       // A tab that hasn't been opened yet would start all of its agents.
-      const w = s.workspaces.find((w) => s.started[w.id] && sameProject(w.cwd, cwd) && ids(w.tree).length < MAX_PANES)
+      const lead = s.job && s.cards.find((c) => c.id === s.job!.id)?.pane?.id
+      const fits = s.workspaces.filter((w) => s.started[w.id] && sameProject(w.cwd, cwd) && ids(w.tree).length < MAX_PANES)
+      const w = fits.find((w) => lead && w.panes[lead]) ?? fits[0]
       if (w) return actions.placePane(w.id, pane, undefined, true)
       const { dialog, zoomed, activeId } = s
       return set({ ...newTabs(s, cwd, folderName(cwd), [[pane]]), ...(activeId ? { dialog, zoomed, activeId } : {}) })
@@ -312,13 +317,13 @@ export const actions = {
   },
 
   /** Open a new agent that begins with a card's task. */
-  async openForCard(card: Card, agentId: string, isolate: boolean, { note = '', quiet, mayCommit }: { note?: string; quiet?: boolean; mayCommit?: boolean } = {}): Promise<string | undefined> {
+  async openForCard(card: Card, agentId: string, isolate: boolean, { note = '', quiet, mayCommit, mayEdit }: { note?: string; quiet?: boolean; mayCommit?: boolean; mayEdit?: boolean } = {}): Promise<string | undefined> {
     if (get().busy) return undefined
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
-      const pane = await preparePane(agentId, card.cwd, isolate)
+      const pane = await preparePane(agentId, card.base ?? card.cwd, isolate)
       const filesDir = card.files?.[0]?.replace(/\\[^\\]+$/, '')
-      actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit }, promptFor(card) + note, quiet)
+      actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit, mayEdit }, promptFor(card) + note, quiet)
       return undefined
     } catch (e) {
       const problem = `Could not create a worktree. ${e}`
@@ -337,8 +342,49 @@ export const actions = {
     actions.openPane(card.cwd, pane, quiet)
   },
   /** Bring back a card's closed agent with something new to do. */
-  reopenWith(card: Card, prompt: string): void {
-    if (card.pane) actions.openWith(card, card.pane, prompt)
+  reopenWith(card: Card, prompt: string, quiet = false): void {
+    if (card.pane) actions.openWith(card, card.pane, prompt, quiet)
+  },
+  /** Start an open pane's agent again with something to do. */
+  restartWith(paneId: string, prompt: string): void {
+    const s = get()
+    const w = s.workspaces.find((x) => x.panes[paneId])
+    if (!w) return
+    set({ prompts: { ...s.prompts, [paneId]: prompt } })
+    // A tab that hasn't been opened since the app started has nothing running yet.
+    if (s.started[w.id]) actions.restartPane(paneId)
+    else set({ started: { ...s.started, [w.id]: true } })
+  },
+
+  /** Begin a job: a lead in a tab and branch of its own. Returns what went wrong, if anything. */
+  async openLead(job: Job, agentId: string, model: string | undefined, prompt: string): Promise<string | undefined> {
+    if (get().busy) return 'Something else is still starting. Try again in a moment.'
+    set({ busy: 'Creating a branch for the job...' })
+    try {
+      const made = await api.createWorktree(job.cwd, 'job')
+      const pane: Pane = { ...newPane(agentId, made.cwd), title: 'Lead', model, lead: true, worktree: { path: made.path, branch: made.branch } }
+      set((s) => ({
+        ...newTabs(s, job.cwd, 'Job', [[pane]]),
+        fullBoard: false,
+        board: true,
+        prompts: { ...s.prompts, [pane.id]: prompt },
+        job: { ...job, dir: made.cwd, branch: made.branch }
+      }))
+      const now = Date.now()
+      actions.patchCard(job.id, { stage: 'working', pane, started: now, tokensFrom: now })
+      return undefined
+    } catch (e) {
+      return `Could not create a branch for the job. ${e}`
+    } finally {
+      set({ busy: null })
+    }
+  },
+  /** Pass something from the user on to the lead, which goes back to work if it had finished. */
+  tellLead(text: string): void {
+    const { job } = get()
+    if (!job) return
+    set({ job: { ...job, news: [...job.news, `The user says: ${text}`], state: job.state === 'ready' ? 'working' : job.state } })
+    if (job.state === 'ready') setCards((cards) => cards.map((c) => (c.id === job.id ? { ...c, stage: 'working' } : c)))
   },
   /** The task a starting pane should begin with. Restarting the pane won't repeat it. */
   takePrompt(paneId: string): string | undefined {
@@ -563,7 +609,7 @@ export const actions = {
 
   open(dialog: Dialog): void {
     // A task needs a project to belong to.
-    if ((dialog === 'task' || dialog === 'plan') && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
+    if ((dialog === 'task' || dialog === 'plan' || dialog === 'job') && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
     set((s) => ({ dialog: s.dialog === dialog ? null : dialog, editing: null }))
   },
   toggleBroadcast: () => set((s) => ({ broadcast: !s.broadcast })),
@@ -601,6 +647,7 @@ const snapshot = (s: State): SavedState => ({
   templates: s.templates,
   agentTasks: s.agentTasks,
   night: s.night,
+  job: s.job,
   alerts: s.alerts
 })
 
@@ -628,6 +675,12 @@ export async function hydrate(): Promise<void> {
     set({ night: { ...night, ended: last, reason: 'closed', resting: {} } })
   }
 
+  const { job } = get()
+  if (job && job.state !== 'paused' && job.state !== 'ready') {
+    const held = (saved?.cards ?? []).filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)
+    set({ job: { ...job, state: 'paused', before: job.state, why: 'closed', held: [...new Set([...job.held, ...held])], rest: {} } })
+  }
+
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined
   const save = () => {
@@ -641,6 +694,8 @@ export async function hydrate(): Promise<void> {
   })
   api.onClosing(() => {
     // Count the time worked until now.
+    const { job, cards } = get()
+    if (job) set({ job: { ...job, held: [...new Set([...job.held, ...cards.filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)])] } })
     setCards((cards) => cards.map((c) => (c.stage === 'working' ? { ...c, stage: 'waiting' } : c)))
     set((s) => (s.night && !s.night.ended ? { night: { ...s.night, ended: Date.now(), reason: 'closed', resting: {} } } : s))
     return save()

@@ -48,7 +48,8 @@ const change = (cards: Card[], card: Card, next: Partial<Card>) => cards.map((c)
 /** Move a pane's card to match what its agent reports. Returns the same array when nothing changes. */
 export function follow(cards: Card[], paneId: string, event: AgentEvent['type']): Card[] {
   const card = currentCard(cards, paneId)
-  if (!card || card.stage === 'done') return cards
+  // A lead pauses all the time while its job goes on.
+  if (!card || card.stage === 'done' || card.lead) return cards
   const stage: Stage =
     event === 'working' ? 'working'
     : event === 'needs-input' || event === 'failed' || event === 'blocked' ? 'waiting'

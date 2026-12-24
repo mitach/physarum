@@ -1,0 +1,473 @@
+import { alert } from './alerts'
+import { api } from './api'
+import { COMMIT_PROMPT, resolvePrompt, startCard, tell } from './board'
+import { byPriority, cardTitle } from './cards'
+import { checkTasks, missing, readChange, readTasks, taskText, tasksOf, type PlanChange } from './jobplan'
+import { checksFor, isSettled, plain } from './review'
+import { actions, notify, paneOf, useStore } from './store'
+import { TerminalSession } from './terminals'
+import type { Ask, Card, Job, JobLimits, PlannedTask } from './types'
+
+const get = useStore.getState
+const TICK_MS = 1000
+/** How often time and tokens are counted. */
+const COUNT_MS = 20_000
+const REST_MS = 30 * 60_000
+const MAX_PATCH = 60_000
+const MAX_LOG = 200
+
+const job = () => get().job
+const change = (next: Partial<Job>) => useStore.setState((s) => ({ job: s.job && { ...s.job, ...next } }))
+const jobCard = () => get().cards.find((c) => c.id === job()?.id)
+const tasks = () => tasksOf(get().cards, job()!)
+const note = (text: string) => change({ log: [...job()!.log, { at: Date.now(), text }].slice(-MAX_LOG) })
+/** Queue something for the lead to read once it is free. */
+const news = (text: string) => change({ news: [...job()!.news, text] })
+const short = (text: string, max = 1200) => (text.length > max ? `${text.slice(0, max)}...` : text)
+
+const LEVELS = {
+  steps: 'The user approves the plan, starts each task and approves each merge.',
+  key: 'The user approves the plan and changes to it. You decide the rest.',
+  alone: 'The user approves the plan. After that you decide, and only ask when you really cannot go on.'
+}
+
+const intro = (j: Job, goal: string) => `You lead a job in Physarum, an app that runs several coding agents side by side. You plan, review and decide. Other agents write the code, so don't change files yourself.
+
+Your tools, from the physarum server:
+- get_job()
+- propose_plan(summary, tasks: [{id, title, details, after}]), where after lists the ids of tasks that must be accepted first, or is []
+- change_plan(reason, add, change, drop), with the same kind of tasks, and drop a list of ids
+- review_task(id)
+- accept_task(id, note)
+- message_task(id, text)
+- ask_user(question)
+- finish_job(summary)
+
+How it works:
+1. Read the project. If the goal is unclear in a way that matters, use ask_user first.
+2. Call propose_plan with as few tasks as make sense. Each agent works alone in its own copy of the project and sees only its own task. Tasks at the same time shouldn't change the same parts of the same files.
+3. Then stop and wait. Don't poll. Messages that begin with [Physarum] tell you what happened, and tasks start by themselves.
+4. When a task has finished, call review_task. Keep it brief: does it do what the task says, and is anything clearly wrong? Don't ask for matters of taste. Then accept_task, or message_task with what to fix.
+5. When an agent stopped with a question, answer it with message_task. Use ask_user for what only the user can decide.
+6. If something unexpected turns up, use change_plan.
+7. When the goal is met, call finish_job. The user merges the result.
+
+Your folder is the job's own branch, where accepted tasks are combined. ${LEVELS[j.level]} Up to ${j.atOnce} agents work at once.${checksFor(j.cwd) ? ` These checks run on finished work: ${checksFor(j.cwd)}` : ''}
+
+The goal:
+${goal}`
+
+export interface JobSetup extends JobLimits {
+  cwd: string
+  goal: string
+  /** Agents for the lead and for the tasks. */
+  agentId: string
+  model?: string
+  worker: string
+}
+
+/** Open a lead in a branch of its own and give it the goal. Returns what went wrong, if anything. */
+export async function startJob({ cwd, goal, agentId, model, ...limits }: JobSetup): Promise<string | undefined> {
+  if (job()) return 'Another job is still open.'
+  if ((await api.gitProject(cwd).catch(() => null)) === null) return 'A job needs a git repository with a commit.'
+  const [id] = actions.addCards(cwd, [goal], { lead: true })
+  actions.patchCard(id, { job: id })
+  const fresh: Job = { ...limits, id, cwd, dir: '', branch: '', state: 'planning', asks: [], news: [], told: {}, held: [], log: [{ at: Date.now(), text: 'Started' }], time: 0, tokens: 0 }
+  const problem = await actions.openLead(fresh, agentId, model, intro(fresh, goal))
+  if (problem) actions.deleteCards([id])
+  return problem
+}
+
+/** Stop starting things and interrupt everyone, including the lead. */
+export function pauseJob(reason: Job['why']): void {
+  const j = job()
+  if (!j || j.state === 'paused' || j.state === 'ready') return
+  const s = get()
+  const held = tasks().filter((c) => c.stage === 'working').map((c) => c.id)
+  const lead = jobCard()?.pane?.id
+  for (const pane of [...held.map((id) => s.cards.find((c) => c.id === id)?.pane?.id), lead]) {
+    if (pane && (s.activity[pane] === 'working' || s.status[pane] === 'working')) TerminalSession.forPane(pane)?.interrupt()
+  }
+  change({ state: 'paused', before: j.state, why: reason, held })
+  note(reason === 'you' ? 'Paused' : `Paused: ${WHY[reason!]}`)
+  if (reason !== 'you' && reason !== 'closed') alert({ kind: 'waiting', title: 'The job is paused', body: WHY[reason!], open: 'job' })
+}
+
+export const WHY: Record<NonNullable<Job['why']>, string> = {
+  you: 'You paused it.',
+  time: 'It reached its time limit.',
+  tokens: 'It reached its token limit.',
+  lead: 'The lead has quit or its pane was closed.',
+  closed: 'Physarum was closed.'
+}
+
+/** Go on after a pause, with other limits if some are given. */
+export function resumeJob(limits: Partial<JobLimits> = {}): void {
+  const j = job()
+  if (j?.state !== 'paused') return
+  change({ ...limits, state: j.before ?? 'working', before: undefined, why: undefined, held: [] })
+  note('Continued')
+  actions.patchCard(j.id, { stage: 'working' })
+  for (const id of j.held) {
+    const card = get().cards.find((c) => c.id === id)
+    if (card?.stage === 'waiting' && !(card.pane && get().activity[card.pane.id] === 'needs-input')) tell(card, 'Continue with your task where you left off.')
+  }
+  const text = 'The job was paused and continues now. Call get_job if you are unsure where things stand, and go on.'
+  const card = jobCard()
+  if (!card?.pane || TerminalSession.forPane(card.pane.id)?.hasAgent) return news(text)
+  // Claude knows its conversation when it starts again. Others begin anew.
+  tell(card, card.pane.sessionId ? `[Physarum] ${text}` : `${intro(job()!, card.text)}\n\nThis job is already under way. ${text}`)
+}
+
+/** Finish or give up. What was made stays on the board, and only tasks that never started go. */
+export function endJob(): void {
+  const j = job()
+  if (!j) return
+  if (j.state !== 'paused') pauseJob('you')
+  const open = tasks()
+  actions.deleteCards(open.filter((c) => c.stage === 'todo').map((c) => c.id))
+  // From here on these are tasks like any other, compared with the project itself.
+  for (const c of open) actions.patchCard(c.id, { base: undefined })
+  const card = jobCard()
+  if (card) actions.patchCard(card.id, { lead: undefined, stage: card.stage === 'done' ? 'done' : 'review' })
+  useStore.setState({ job: null })
+}
+
+const ask = (a: Omit<Ask, 'id'>) => {
+  change({ asks: [...job()!.asks, { ...a, id: crypto.randomUUID() }] })
+  alert({ kind: 'waiting', title: 'The lead needs you', body: short(a.text, 150), open: 'job' })
+}
+const answered = (a: Ask) => change({ asks: job()!.asks.filter((x) => x.id !== a.id) })
+
+function addTasks(list: PlannedTask[]): void {
+  const j = job()!
+  for (const t of list) actions.addCards(j.cwd, [taskText(t)], { job: j.id, task: t.id, needs: t.after, base: j.dir, agentId: j.worker })
+}
+
+function applyChange({ add, change: changed, drop }: PlanChange): void {
+  const gone = tasks().filter((c) => drop.includes(c.task!) && c.stage === 'todo')
+  actions.deleteCards(gone.map((c) => c.id))
+  for (const t of changed) {
+    const card = tasks().find((c) => c.task === t.id)
+    if (card?.stage === 'todo') actions.patchCard(card.id, { text: taskText(t), needs: t.after })
+  }
+  addTasks(add)
+  for (const c of tasks()) if (c.needs?.some((id) => drop.includes(id))) actions.patchCard(c.id, { needs: c.needs.filter((id) => !drop.includes(id)) })
+}
+
+/** The user's answer to something the lead asked for. `tasks` is the plan as they left it. */
+export async function decide(a: Ask, yes: boolean, comment = '', edited?: PlannedTask[]): Promise<void> {
+  if (!job()?.asks.some((x) => x.id === a.id)) return
+  const said = comment.trim() && ` They say: ${comment.trim()}`
+  if (a.kind === 'question') {
+    answered(a)
+    note(`You answered: ${short(comment.trim(), 200)}`)
+    return news(`The user answered your question "${short(a.text, 200)}": ${comment.trim()}`)
+  }
+  if (!yes) {
+    answered(a)
+    note(`You declined: ${short(a.text, 200)}`)
+    return news(`The user declined ${a.kind === 'plan' ? 'the plan' : a.kind === 'change' ? 'the change to the plan' : `merging ${a.task}`}.${said || ' Ask them what they would like instead.'}`)
+  }
+  if (a.kind === 'plan') {
+    const kept = edited ?? a.tasks!
+    const ids = new Set(kept.map((t) => t.id))
+    answered(a)
+    addTasks(kept.map((t) => ({ ...t, after: t.after.filter((id) => ids.has(id)) })))
+    change({ state: job()!.state === 'planning' ? 'working' : job()!.state })
+    note(`You approved a plan with ${kept.length} tasks`)
+    const same = JSON.stringify(kept) === JSON.stringify(a.tasks)
+    return news(`The user approved the plan${same ? '' : ' with changes, which get_job shows'}. Tasks are starting.${said}`)
+  }
+  if (a.kind === 'change') {
+    answered(a)
+    try {
+      // Tasks may have started since the lead asked.
+      applyChange(readChange(a.change as unknown as Record<string, unknown>, tasks()))
+      note(`You approved a change: ${short(a.text, 200)}`)
+      news(`The user approved your change to the plan.${said}`)
+    } catch (e) {
+      news(`The user approved your change to the plan, but it no longer fits. ${e}`)
+    }
+    return
+  }
+  answered(a)
+  const result = await accept(a.task!, a.text).catch((e) => `That didn't work. ${e}`)
+  if (job()) news(`The user approved merging ${a.task}. ${result}${said}`)
+}
+
+/** Something the user wants the lead to know. */
+export function tellLead(text: string): void {
+  actions.tellLead(text)
+  note(`You said: ${short(text, 200)}`)
+}
+
+const find = (id: unknown): Card => {
+  const card = tasks().find((c) => c.task === id)
+  if (!card) throw `There is no task ${id}. Tasks are: ${tasks().map((c) => c.task).join(', ') || 'none yet'}.`
+  return card
+}
+
+const stateOf = (card: Card): string => {
+  const waits = missing(get().cards, card)
+  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : job()!.level === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
+  if (card.stage === 'waiting') return card.pane && get().activity[card.pane.id] === 'needs-input' ? 'asks the user for permission' : 'stopped before it was done'
+  return { working: 'being worked on', review: 'finished, waits for your review', done: 'accepted' }[card.stage]
+}
+
+function describe(): string {
+  const j = job()!
+  const list = tasks().map((c) => `- ${c.task} "${cardTitle(c)}": ${stateOf(c)}${c.needs?.length ? ` (after ${c.needs.join(', ')})` : ''}`)
+  return [
+    `Goal:\n${jobCard()?.text}`,
+    `State: ${j.state}. ${LEVELS[j.level]}`,
+    list.length ? `Tasks:\n${list.join('\n')}` : 'There are no tasks yet. Use propose_plan.',
+    ...j.asks.map((a) => `Waiting for the user: ${a.kind}: ${short(a.text, 300)}`)
+  ].join('\n\n')
+}
+
+/** Combine a finished task into the job's branch. Returns what the lead should know. */
+async function accept(id: string, why: string): Promise<string> {
+  const card = find(id)
+  const j = job()!
+  const own = card.pane?.worktree
+  if (card.stage !== 'review' || !isSettled(card.id) || card.check?.state === 'running') throw `${id} can't be accepted now: ${card.stage === 'review' ? 'its checks are still running' : stateOf(card)}.`
+  const found = own && (await api.listWorktrees(j.dir)).find((w) => w.branch === own.branch)
+  if (found?.changed) {
+    const problem = tell(card, COMMIT_PROMPT)
+    return `Its work isn't committed yet. ${problem ?? 'I asked its agent to commit. You hear when it has.'}`
+  }
+  if (found?.ahead) {
+    const conflict = await api.mergeWorktree(j.dir, own!.branch)
+    if (conflict) {
+      const problem = tell(card, resolvePrompt(conflict.target))
+      note(`${id} conflicts in ${conflict.files.join(', ')}`)
+      return `Nothing was merged, because it conflicts with accepted work in ${conflict.files.join(', ')}. ${problem ?? 'I asked its agent to resolve that. You hear when it has. Then accept it again.'}`
+    }
+  }
+  actions.noteOnCard(card.id, 'Accepted by the lead', why)
+  actions.moveCard(card.id, 'done')
+  note(`Accepted ${id}: ${short(why || cardTitle(card), 200)}`)
+  if (own) void discard(card, own.branch, own.path, j.dir)
+  const left = tasks().filter((c) => c.stage !== 'done')
+  if (found?.ahead) void checkCombined(id, j)
+  return [
+    found?.ahead ? 'Merged into the job\'s branch.' : 'It changed no files, so there was nothing to merge.',
+    left.length ? `${left.length} ${left.length === 1 ? 'task is' : 'tasks are'} left.` : 'That was the last task. Call finish_job if the goal is met, or change_plan if something is missing.'
+  ].join(' ')
+}
+
+/** Close an accepted task's agent and remove its copy of the project. */
+async function discard(card: Card, branch: string, path: string, dir: string): Promise<void> {
+  if (card.pane && paneOf(get(), card.pane.id)) actions.closePane(card.pane.id, false)
+  const left = await api.removeWorktree(dir, branch, false).catch(() => true)
+  if (!left) actions.forgetWorktree(path)
+}
+
+/** Parts that work alone can still fail together. */
+async function checkCombined(id: string, j: Job): Promise<void> {
+  const command = checksFor(j.cwd)
+  if (!command) return
+  const { ok, output } = await api.runCheck(crypto.randomUUID(), j.dir, command).catch((e) => ({ ok: false, output: String(e) }))
+  if (job()?.id !== j.id) return
+  note(`Checks ${ok ? 'passed' : 'failed'} on the job's branch after ${id}`)
+  if (!ok) news(`After merging ${id}, the checks fail on the job's branch. Add a task to fix it unless a coming task does. End of the output:\n${plain(output).slice(-2500)}`)
+}
+
+/** What each of the lead's tools does. Throws a string when the lead did something wrong. */
+const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> | string> = {
+  get_job: describe,
+
+  propose_plan({ summary, tasks: list }) {
+    if (tasks().length) throw 'The plan was already approved. Use change_plan.'
+    const plan = readTasks(list)
+    checkTasks(plan)
+    // A better plan replaces one that is still waiting.
+    change({ asks: job()!.asks.filter((a) => a.kind !== 'plan') })
+    note(`Proposed a plan with ${plan.length} tasks`)
+    ask({ kind: 'plan', text: String(summary ?? ''), tasks: plan })
+    return 'The user sees the plan now. Stop here. You get a message when they have decided.'
+  },
+
+  change_plan({ reason, ...rest }) {
+    if (!tasks().length) throw 'There is no approved plan yet. Use propose_plan.'
+    const wanted = readChange(rest, tasks())
+    const why = String(reason ?? '')
+    if (job()!.level === 'alone') {
+      applyChange(wanted)
+      note(`Changed the plan: ${short(why, 200)}`)
+      return 'The plan is changed.'
+    }
+    ask({ kind: 'change', text: why, change: wanted })
+    return 'The user has to approve this. You get a message when they have decided. Go on with other work meanwhile.'
+  },
+
+  async review_task({ id }) {
+    const card = find(id)
+    if (card.stage === 'done') throw `${id} was already accepted.`
+    if (card.stage !== 'review') throw `${id} isn't finished: ${stateOf(card)}.`
+    const own = card.pane?.worktree
+    const { patch, truncated } = own ? await api.listChanges(job()!.dir, own.branch) : { patch: '', truncated: false }
+    const cut = truncated || patch.length > MAX_PATCH
+    return [
+      `Task ${id}: ${card.text}`,
+      card.said && `Its agent says:\n${card.said}`,
+      card.check ? `Checks: ${card.check.state}${card.check.state === 'failed' ? `\n${card.check.output.slice(-2500)}` : ''}` : 'No checks ran.',
+      patch ? `Changes${cut ? `, cut off because they are long. Read the rest in ${own?.path}` : ''}:\n${patch.slice(0, MAX_PATCH)}` : 'It changed no files.'
+    ].filter(Boolean).join('\n\n')
+  },
+
+  async accept_task({ id, note: why }) {
+    const text = String(why ?? '')
+    if (job()!.level !== 'steps') return accept(String(id), text)
+    const card = find(id)
+    if (card.stage !== 'review') throw `${id} isn't finished: ${stateOf(card)}.`
+    if (!job()!.asks.some((a) => a.kind === 'accept' && a.task === id)) ask({ kind: 'accept', text: text || cardTitle(card), task: card.task })
+    return 'The user has to approve this. You get a message when they have decided.'
+  },
+
+  message_task({ id, text }) {
+    const card = find(id)
+    if (card.stage === 'todo' || card.stage === 'done') throw `${id} has no agent now: ${stateOf(card)}.`
+    if (!String(text ?? '').trim()) throw 'The message is empty.'
+    const problem = tell(card, String(text))
+    if (problem) throw problem
+    actions.noteOnCard(card.id, 'Message from the lead', String(text))
+    note(`To ${id}: ${short(String(text), 200)}`)
+    return 'Sent. You hear when its agent stops again.'
+  },
+
+  ask_user({ question }) {
+    if (!String(question ?? '').trim()) throw 'The question is empty.'
+    ask({ kind: 'question', text: String(question) })
+    note(`Asked you: ${short(String(question), 200)}`)
+    return 'The user sees your question. You get the answer as a message.'
+  },
+
+  finish_job({ summary }) {
+    if (!String(summary ?? '').trim()) throw 'The summary is missing. Say what was done, how to try it, and anything left open.'
+    const open = tasks().filter((c) => c.stage !== 'done')
+    if (!tasks().length) throw 'Nothing was done yet. Use propose_plan.'
+    if (open.length) throw `These tasks aren't accepted yet: ${open.map((c) => `${c.task} (${stateOf(c)})`).join(', ')}. Accept or drop them first.`
+    const { id } = job()!
+    change({ state: 'ready' })
+    note('Handed the result to you')
+    actions.patchCard(id, { said: String(summary) })
+    actions.moveCard(id, 'review')
+    alert({ kind: 'finished', title: 'The job is ready to review', body: cardTitle(jobCard()!), open: 'job' })
+    return 'The user reviews the job now. They may come back with comments.'
+  }
+}
+
+/** Run a tool for the lead. */
+async function useTool(paneId: string, tool: string, args: Record<string, unknown>): Promise<string> {
+  const j = job()
+  if (!j || jobCard()?.pane?.id !== paneId) throw 'This job is over. There is nothing left to lead.'
+  if (j.state === 'paused' && tool !== 'get_job') throw 'The user paused the job. Stop here until you hear that it continues.'
+  return TOOLS[tool](args ?? {})
+}
+
+/** Tell the lead about tasks that have stopped since it last heard of them. */
+function report(j: Job): void {
+  const told = { ...j.told }
+  const found: string[] = []
+  for (const card of tasks()) {
+    if ((card.stage !== 'review' && card.stage !== 'waiting') || told[card.id] === (card.since ?? 0)) continue
+    const name = `${card.task} "${cardTitle(card)}"`
+    if (card.stage === 'review') {
+      if (!isSettled(card.id) || card.check?.state === 'running') continue
+      found.push(`${name} has stopped.${card.check ? ` Checks ${card.check.state}.` : ''}${card.said ? ` Its agent says: ${short(card.said)}` : ''}\nCall review_task, then accept_task or message_task.`)
+    } else {
+      const activity = card.pane && get().activity[card.pane.id]
+      // Only the user can deal with these, and they have been told.
+      if (activity === 'needs-input' || activity === 'blocked' || card.unsent) continue
+      found.push(`${name} stopped before it was done${card.said ? `: ${short(card.said, 400)}` : '.'} Use message_task to have it go on.`)
+    }
+    told[card.id] = card.since ?? 0
+  }
+  if (found.length) change({ told, news: [...j.news, ...found] })
+}
+
+let counted = 0
+async function count(): Promise<void> {
+  const since = Math.min(Date.now() - counted, COUNT_MS * 2)
+  counted = Date.now()
+  const id = job()!.id
+  const all = [jobCard(), ...tasks()].filter((c) => c !== undefined)
+  // Finished tasks keep the number they ended with.
+  const used = await Promise.all(all.map(async (c) => {
+    const session = c.pane && (paneOf(get(), c.pane.id) ?? c.pane).sessionId
+    const tokens = (session && c.tokensFrom && (await api.tokensUsed(session, c.tokensFrom).catch(() => null))) || c.tokens
+    return tokens ? tokens.input + tokens.output : 0
+  }))
+  const j = job()
+  if (j?.id !== id || j.state === 'paused') return
+  change({ time: j.time + (j.state === 'ready' ? 0 : since), tokens: used.reduce((a, b) => a + b, 0) })
+  if (j.minutes && job()!.time >= j.minutes * 60_000) pauseJob('time')
+  else if (j.maxTokens && job()!.tokens >= j.maxTokens) pauseJob('tokens')
+}
+
+async function step(j: Job): Promise<void> {
+  const card = jobCard()
+  // Merged or deleted, so there is nothing left to lead.
+  if (!card || card.stage === 'done') return endJob()
+  if (j.state === 'paused') return
+  if (!card.pane || !paneOf(get(), card.pane.id)) return pauseJob('lead')
+  if (Date.now() - counted >= COUNT_MS) await count()
+  if (job()?.state !== j.state) return
+
+  report(job()!)
+  for (const c of [card, ...tasks()]) {
+    // Restarting is the only safe way on: its terminal may be showing a menu about the limit.
+    const pane = c.pane?.id
+    if (pane && get().activity[pane] === 'blocked') {
+      const rest = job()!.rest?.[pane]
+      if (!rest) change({ rest: { ...job()!.rest, [pane]: Date.now() + REST_MS } })
+      else if (rest <= Date.now()) {
+        change({ rest: { ...job()!.rest, [pane]: 0 } })
+        tell(c, 'Continue where you left off.', true)
+      }
+    }
+  }
+
+  const waiting = job()!.news
+  if (waiting.length) {
+    const session = TerminalSession.forPane(card.pane.id)
+    if (session && !session.hasAgent) {
+      // An agent that starts again knows its conversation, or can ask for the state of the job.
+      if (!session.isStarting) return pauseJob('lead')
+    } else if (session && !session.isDrafting && tell(card, `[Physarum] ${waiting.join('\n\n[Physarum] ')}`) === null) {
+      change({ news: job()!.news.slice(waiting.length) })
+    }
+  }
+
+  if (j.state !== 'working' || j.level === 'steps' || get().busy) return
+  if (tasks().filter((c) => c.stage === 'working' || c.check?.state === 'running').length >= j.atOnce) return
+  const next = byPriority(tasks().filter((c) => c.stage === 'todo' && !missing(get().cards, c).length))[0]
+  if (!next) return
+  const problem = await startCard(next.id, { quiet: true })
+  if (problem && job()) {
+    pauseJob('you')
+    notify(`The job is paused. ${problem}`)
+  }
+}
+
+/** Answer the lead's calls, and keep its job moving. */
+export function watchJob(): void {
+  api.onAgentCall((id, pane, tool, args) => {
+    useTool(pane.split(':')[0], tool, args).then(
+      (text) => api.answerCall(id, true, text),
+      (e) => api.answerCall(id, false, String(e))
+    )
+  })
+  let stepping = false
+  counted = Date.now()
+  setInterval(() => {
+    const j = job()
+    if (!j || stepping) return
+    stepping = true
+    void step(j)
+      .catch((e) => console.error('The job had a problem', e))
+      .finally(() => (stepping = false))
+  }, TICK_MS)
+}

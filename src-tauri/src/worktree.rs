@@ -61,6 +61,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 fn git_with(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    // Otherwise looking at an agent's work locks its index, and a commit it makes just then fails.
+    command.env("GIT_OPTIONAL_LOCKS", "0");
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         command.env_remove(name);
     }

@@ -49,6 +49,12 @@ pub struct SpawnRequest {
     /// Let the agent commit without asking.
     #[serde(default)]
     may_commit: bool,
+    /// Let the agent edit files without asking.
+    #[serde(default)]
+    may_edit: bool,
+    /// The agent leads a job.
+    #[serde(default)]
+    lead: bool,
     /// Let the agent put tasks on the board.
     can_add_tasks: bool,
     /// Opened when there is no command, and after an agent quits.
@@ -100,9 +106,15 @@ impl Ptys {
         let hook_args = hooks.map_or_else(Vec::new, |h| claude::hook_args(command, &h.settings));
         let reports = !hook_args.is_empty();
         extra.extend(hook_args);
-        let tool_args = hooks.filter(|_| req.can_add_tasks).map_or_else(Vec::new, |h| [claude::tool_args(command, &h.tools), claude::codex_tool_args(command, &h.tools_url)].concat());
+        let tool_args = hooks.filter(|_| req.can_add_tasks || req.lead).map_or_else(Vec::new, |h| [claude::tool_args(command, &h.tools), claude::codex_tool_args(command, &h.tools_url)].concat());
         if req.may_commit {
             extra.extend(claude::commit_args(command));
+        }
+        if req.may_edit {
+            extra.extend(claude::edit_args(command, &req.cwd));
+        }
+        if req.lead {
+            extra.extend(claude::lead_args(command));
         }
         let listens = reports || !tool_args.is_empty();
         extra.extend(tool_args);
@@ -122,9 +134,8 @@ impl Ptys {
         let launch = with_prompt.unwrap_or_else(|| plan(command, &extra));
         let mut first = prepare(launch.builder(&shell));
         if let Some(hooks) = hooks.filter(|_| listens) {
-            for (name, value) in hooks.env(&req.id) {
-                first.env(name, value);
-            }
+            let (name, key) = hooks.env(&req.id, req.lead)?;
+            first.env(name, key);
         }
         // Quitting an agent should leave a usable prompt in its folder.
         let follow_up = matches!(launch, Launch::Direct(_)).then(|| prepare(shell.builder()));

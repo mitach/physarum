@@ -2,9 +2,10 @@ import { useEffect, useState, type DragEvent } from 'react'
 import { giveCard, reopenCard, startCard } from '../board'
 import { attempt, byPriority, cardTitle, currentCard, labelColor, matches, projectKey, sameProject, STAGES, uniqueProjects } from '../cards'
 import { hint } from '../commands'
+import { missing } from '../jobplan'
 import { actions, agentFor, folderName, paneOf, shortBranch, useStore } from '../store'
 import type { Card, Stage, Worktree } from '../types'
-import { CheckState, FinishButtons, Problem, summary, Worked } from './CardParts'
+import { CheckState, FinishButtons, isLed, Problem, summary, Worked } from './CardParts'
 import { Confirm } from './Confirm'
 import { useProject, useProjects, type Project } from './useProject'
 
@@ -14,6 +15,7 @@ const isCard = (e: DragEvent) => e.dataTransfer.types.includes(CARD_DRAG)
 function drop(id: string, stage: Stage, before?: string): void {
   const card = useStore.getState().cards.find((c) => c.id === id)
   if (!card) return
+  if (card.lead) return useStore.setState({ dialog: 'job' })
   if (stage === 'working' && card.stage === 'todo') return void startCard(id)
   actions.moveCard(id, stage, before)
 }
@@ -32,6 +34,7 @@ export function Board({ cwd }: { cwd: string }) {
       <header>
         <h2 className="grow">Tasks</h2>
         <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
+        <button title={`Have a lead split up a big job and run it${hint('job')}`} onClick={() => actions.open('job')}>Lead</button>
         <button title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
         <button className="icon" aria-label="All projects" title={`All projects, full screen${hint('full-board')}`} onClick={() => actions.showFullBoard(true)}>⛶</button>
         <button className="icon" aria-label="Hide tasks" title={`Hide${hint('board')}`} onClick={actions.toggleBoard}>×</button>
@@ -84,6 +87,7 @@ export function FullBoard() {
         <StartWith />
         <label className="check" title="Each started task gets its own copy of its project"><Isolate /> Own worktree</label>
         <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
+        <button title={`Have a lead split up a big job and run it${hint('job')}`} onClick={() => actions.open('job')}>Lead</button>
         <button title={`Work through tasks while you are away${hint('night')}`} onClick={() => actions.open('night')}>Overnight</button>
         <button className="primary" title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
         <button className="icon" aria-label="Back to terminals" title="Back to terminals (Esc)" onClick={() => actions.showFullBoard(false)}>×</button>
@@ -209,6 +213,8 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
   const review = card.stage === 'review'
   const stopped = card.pane && !pane && card.stage !== 'todo' && card.stage !== 'done'
   const model = card.pane ? card.pane.model : card.model
+  const led = useStore((s) => isLed(s, card))
+  const waits = useStore((s) => (led && card.stage === 'todo' ? missing(s.cards, card).join(', ') : ''))
   const tries = useStore((s) => attempt(s.cards, card))
   const stop = useStore((s) => card.stage === 'waiting' && card.pane && ['failed', 'blocked'].includes(s.activity[card.pane.id]))
   const queue = useStore((s) => {
@@ -219,6 +225,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
     return `Next for ${name}${held?.stage === 'review' && held.check?.state === 'failed' ? ', once its checks pass' : ''}`
   })
   const facts = [
+    card.lead ? 'Job' : led && card.task,
     showProject && folderName(card.cwd),
     agent ? `${agent.name}${model ? ` ${model}` : ''}` : model,
     card.pane?.worktree && shortBranch(card.pane.worktree.branch),
@@ -254,14 +261,16 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
       {queue && <small className="queued">{queue}</small>}
       {card.unsent && <small>Send the task once the agent is ready.</small>}
       {card.stage !== 'todo' && <small><Worked card={card} /></small>}
-      {review && worktree && <small>{summary(worktree)}</small>}
+      {waits && <small>Waits for {waits}</small>}
+      {review && !led && worktree && <small>{summary(worktree)}</small>}
       {review && <CheckState card={card} />}
       {review && <Problem card={card} target={target} />}
       <div className="card-actions">
-        {(card.stage === 'todo' || (card.stage === 'waiting' && !card.pane)) && <button disabled={busy} onClick={() => void startCard(card.id)}>Start</button>}
+        {(card.stage === 'todo' || (card.stage === 'waiting' && !card.pane)) && <button disabled={busy || !!waits} onClick={() => void startCard(card.id)}>Start</button>}
         {queue && <button onClick={() => actions.patchCard(card.id, { after: undefined })}>Leave queue</button>}
         {card.unsent && pane && <button className="primary" onClick={() => giveCard(card.id, pane.id)}>Send task</button>}
-        {stopped && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
+        {card.lead && !review && <button onClick={() => useStore.setState({ dialog: 'job' })}>Open job</button>}
+        {stopped && !card.lead && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
         {review && <button onClick={() => actions.reviewCard(card.id)}>Review</button>}
         {review && <FinishButtons card={card} target={target} worktree={worktree} refresh={refresh} />}
       </div>

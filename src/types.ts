@@ -34,6 +34,10 @@ export interface Pane {
   filesDir?: string
   /** Its agent can commit without asking. */
   mayCommit?: boolean
+  /** Its agent can edit files without asking. */
+  mayEdit?: boolean
+  /** Its agent leads a job. */
+  lead?: boolean
   /** Set when the pane works in its own copy of the project. */
   worktree?: { path: string; branch: string }
 }
@@ -76,6 +80,15 @@ export interface Card {
   after?: string
   /** Shared by cards that are attempts at the same task. */
   group?: string
+  /** The job this is part of, by the id of the job's own card. */
+  job?: string
+  /** This card is the running job itself, and its pane the lead's. */
+  lead?: boolean
+  /** The lead's name for the task, such as T1, and those of tasks that must be done first. */
+  task?: string
+  needs?: string[]
+  /** The folder whose branch this starts from and is merged into. Unset means the project. */
+  base?: string
   /** The agent that put this on the board. */
   addedBy?: string
   /** Used by the agent since `tokensFrom`. Only known for Claude. */
@@ -128,6 +141,65 @@ export interface Night {
   reason?: 'finished' | 'time' | 'stopped' | 'closed'
   /** Whether you have seen how it went. */
   seen?: boolean
+}
+
+export interface PlannedTask {
+  id: string
+  title: string
+  details: string
+  /** Ids of tasks that must be accepted first. */
+  after: string[]
+}
+
+/** Something the lead wants from the user. */
+export interface Ask {
+  id: string
+  kind: 'plan' | 'change' | 'accept' | 'question'
+  text: string
+  tasks?: PlannedTask[]
+  change?: { add: PlannedTask[]; change: PlannedTask[]; drop: string[] }
+  /** The task to accept. */
+  task?: string
+}
+
+export interface JobLimits {
+  /** steps: approve everything. key: approve the plan and changes to it. alone: approve the plan. */
+  level: 'steps' | 'key' | 'alone'
+  atOnce: number
+  minutes?: number
+  /** Counts Claude only. */
+  maxTokens?: number
+  /** What Claude's agents may do without asking. */
+  mayCommit: boolean
+  mayEdit: boolean
+}
+
+/** A goal that a lead agent splits up, hands out and puts back together. */
+export interface Job extends JobLimits {
+  /** Also the id of the job's card. */
+  id: string
+  cwd: string
+  /** Where the job's branch is checked out. */
+  dir: string
+  branch: string
+  /** The agent that tasks start with. */
+  worker: string
+  state: 'planning' | 'working' | 'paused' | 'ready'
+  /** The state before it was paused, why that was, and the tasks that were interrupted. */
+  before?: Job['state']
+  why?: 'you' | 'time' | 'tokens' | 'lead' | 'closed'
+  held: string[]
+  asks: Ask[]
+  /** What the lead hasn't been told yet. */
+  news: string[]
+  /** When each task last stopped, as far as the lead knows. */
+  told: Record<string, number>
+  /** When panes that hit a usage limit try again. */
+  rest?: Record<string, number>
+  log: { at: number; text: string }[]
+  /** Time and tokens used so far. */
+  time: number
+  tokens: number
 }
 
 export type AlertKind = 'waiting' | 'finished' | 'checks' | 'night'
@@ -191,6 +263,7 @@ export interface SavedState {
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
   night: Night | null
+  job: Job | null
   /** Where to announce what. */
   alerts: Record<AlertKind, { pc: boolean; phone: boolean }>
 }
@@ -205,6 +278,8 @@ export interface SpawnRequest {
   model?: string
   filesDir?: string
   mayCommit?: boolean
+  mayEdit?: boolean
+  lead?: boolean
   canAddTasks: boolean
   shell: string
   cols: number

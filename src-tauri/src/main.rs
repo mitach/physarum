@@ -2,6 +2,7 @@
 
 mod attachments;
 mod awake;
+mod calls;
 mod claude;
 mod command;
 mod hooks;
@@ -165,6 +166,11 @@ fn tokens_used(session: String, from: String) -> usage::Tokens {
 }
 
 #[tauri::command]
+fn answer_call(calls: State<calls::Calls>, id: u64, ok: bool, text: String) {
+    calls.answer(id, if ok { Ok(text) } else { Err(text) });
+}
+
+#[tauri::command]
 fn keep_awake(awake: State<awake::Awake>, on: bool) -> Result<(), String> {
     awake.set(on)
 }
@@ -218,6 +224,7 @@ fn main() {
         .manage(Ptys::default())
         .manage(Jobs::default())
         .manage(awake::Awake::default())
+        .manage(calls::Calls::default())
         .manage(shells::detect())
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -244,6 +251,7 @@ fn main() {
             stop_job,
             tokens_used,
             keep_awake,
+            answer_call,
             notify,
             quit
         ])
@@ -258,10 +266,15 @@ fn main() {
 
             let handle = app.handle().clone();
             let task_handle = handle.clone();
+            let call_handle = handle.clone();
             let hooks = hooks::start(
                 &dir,
                 move |pane, event| drop(handle.emit("agent:event", (pane, event))),
                 move |pane, task| drop(task_handle.emit("agent:task", (pane, task))),
+                move |pane, tool, arguments| {
+                    let send = |id| drop(call_handle.emit("agent:call", (id, pane, tool, arguments)));
+                    call_handle.state::<calls::Calls>().ask(Duration::from_secs(50), send)
+                },
             );
             if let Err(e) = &hooks {
                 eprintln!("Could not start the agent status listener: {e}");

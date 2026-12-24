@@ -30,6 +30,7 @@ user account only. The installer isn't signed, so SmartScreen may warn you: choo
 | Ctrl+Tab, Ctrl+1-9 | Switch tabs |
 | Ctrl+Shift+Q | Close the tab |
 | Ctrl+Shift+K | Write a new task |
+| Ctrl+Shift+H | Give a lead agent a big job |
 | Ctrl+Shift+U | Work through tasks overnight |
 | Ctrl+Shift+Y | Have an agent plan tasks |
 | Ctrl+Shift+L | Show or hide the task board |
@@ -66,6 +67,12 @@ once it has finished. If its checks fail, the queue waits until they pass. "Comp
 agents" gives the same task to each of them, so you can keep the best result. "Plan" has an
 agent suggest the tasks for something big. Claude and Codex can also add tasks themselves,
 unless you turn that off in Settings. They only ever land in To do.
+
+"Lead" gives a big job to one agent, which splits it up, has other agents do the parts,
+answers their questions, reviews their work and combines it on a branch of its own. You
+approve the plan, choose how much it may decide, and merge the result. It can be paused at
+any time or after a set time or number of tokens. It can't edit files, and it can't answer
+an agent's permission questions for you.
 
 "Overnight" works through the tasks you pick until a time you set, each in its own worktree,
 and ends with a summary. It keeps the PC awake, gives an agent one try to fix failed checks,

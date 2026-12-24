@@ -1,5 +1,6 @@
 import { api } from './api'
 import { cardTitle, currentCard, nextCard, promptFor } from './cards'
+import { missing, workerNote } from './jobplan'
 import { actions, agentFor, notify, paneOf, useStore } from './store'
 import { TerminalSession } from './terminals'
 import type { Card } from './types'
@@ -48,6 +49,29 @@ export function ask(paneId: string, prompt: string, message: string, quiet = fal
   return true
 }
 
+/** Send something to a card's agent without disturbing anyone, starting the agent again when
+ *  it isn't running. Returns why that isn't possible, or null. */
+export function tell(card: Card, text: string, restart = false): string | null {
+  const s = useStore.getState()
+  if (!card.pane) return 'It has no agent.'
+  const pane = paneOf(s, card.pane.id)
+  const session = pane && TerminalSession.forPane(pane.id)
+  if (session?.isStarting) return 'Its agent is still starting. Try again in a moment.'
+  if (session?.hasAgent && !restart) {
+    if (s.activity[pane!.id] === 'needs-input') return 'Its agent is asking the user something that only they can answer.'
+    const problem = obstacle(pane!.id)
+    if (problem) return problem.text
+    session.submit(text)
+  } else {
+    // Only Claude panes resume their conversation. Others need to hear about the task again.
+    const prompt = card.pane.sessionId || card.lead ? text : `You worked on this task in this folder before:\n${promptFor(card)}\n\nNow do this:\n${text}`
+    if (pane) actions.restartWith(pane.id, prompt)
+    else actions.reopenWith(card, prompt, true)
+  }
+  if (!card.lead) actions.patchCard(card.id, { stage: 'working' })
+  return null
+}
+
 function handOver(card: Card, paneId: string): boolean {
   if (!send(paneId, card.unsent ?? promptFor(card))) return false
   const now = Date.now()
@@ -64,6 +88,7 @@ export function giveCard(cardId: string, paneId: string): void {
   if (card.pane && paneOf(s, card.pane.id) && !(card.unsent && card.pane.id === paneId)) {
     return notify('This task already has an agent. Move it to To do first to give it to another one.')
   }
+  if (card.job && s.job?.id === card.job) return notify('This task is part of a job, which starts its own agents.')
   const current = currentCard(s.cards, paneId)
   const onTask = current && current !== card && (current.stage === 'working' || current.stage === 'waiting')
   if (!card.unsent && (onTask || obstacle(paneId)?.busy)) {
@@ -110,6 +135,13 @@ async function tryStart(cardId: string, { isolate: must, ...options }: StartOpti
   const agents = s.agents.filter((a) => a.command)
   const agent = agents.find((a) => a.id === (card.agentId ?? s.cardAgent)) ?? agents.find((a) => a.id === s.cardAgent) ?? agents[0]
   if (!agent) return 'Add an agent in Settings first.'
+  const job = card.job && s.job?.id === card.job ? s.job : null
+  if (job) {
+    const waits = missing(s.cards, card)
+    if (waits.length) return `It has to wait for ${waits.join(', ')}.`
+    const goal = s.cards.find((c) => c.id === job.id)?.text ?? ''
+    return actions.openForCard(card, agent.id, true, { ...options, note: workerNote(goal), mayCommit: job.mayCommit, mayEdit: job.mayEdit })
+  }
   const isolate = (must || s.isolateCards || !!card.group) && (await api.gitProject(card.cwd)) !== null
   // Attempts in the same folder would overwrite each other.
   if (card.group && !isolate) return 'Comparing agents needs a git repository with a commit.'

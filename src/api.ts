@@ -30,6 +30,10 @@ export const api = {
     void listen<[string, AgentEvent]>('agent:event', ({ payload }) => cb(...payload)),
 
   onAgentTask: (cb: (id: string, task: string) => void) => void listen<[string, string]>('agent:task', ({ payload }) => cb(...payload)),
+  /** The lead of a job used a tool, and waits for the answer. */
+  onAgentCall: (cb: (id: number, pane: string, tool: string, args: Record<string, unknown>) => void) =>
+    void listen<[number, string, string, Record<string, unknown>]>('agent:call', ({ payload }) => cb(...payload)),
+  answerCall: (id: number, ok: boolean, text: string) => void invoke('answer_call', { id, ok, text }),
   /** What a Claude conversation used from a moment on. */
   tokensUsed: (session: string, from: number) => invoke<Tokens>('tokens_used', { session, from: new Date(from).toISOString() }),
 

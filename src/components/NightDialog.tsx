@@ -27,7 +27,7 @@ export function NightDialog() {
 }
 
 function Setup() {
-  const cards = byPriority(useStore((s) => s.cards).filter((c) => c.stage === 'todo' && !c.after))
+  const cards = byPriority(useStore((s) => s.cards).filter((c) => c.stage === 'todo' && !c.after && !c.job))
   const agents = useStore((s) => s.agents)
   const cardAgent = useStore((s) => s.cardAgent)
   const projects = uniqueProjects(cards.map((c) => c.cwd))
