@@ -2,16 +2,17 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::command::{Launch, plan, plan_with_prompt, with_model};
 use crate::claude;
+use crate::family::{self, Process};
 use crate::hooks::AgentHooks;
 use crate::mcp::Access;
 use crate::shells::{self, Shell};
@@ -125,13 +126,20 @@ struct Session {
     master: Box<dyn MasterPty + Send>,
     input: Sender<Vec<u8>>,
     last_input: Arc<Mutex<Instant>>,
-    /// None once the pane is closed, which also stops the follow-up shell.
-    killer: Arc<Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>>,
+    /// The program in the pane. None once the pane is closed, which also stops the follow-up shell.
+    program: Arc<Mutex<Option<(u32, Process)>>>,
 }
 
 #[derive(Default)]
 pub struct Ptys {
     live: Arc<Mutex<HashMap<String, Session>>>,
+    /// Set when the app quits. Held while a program starts, so that none is missed.
+    closed: RwLock<bool>,
+}
+
+fn program(child: &dyn Child) -> Option<(u32, Process)> {
+    let pid = child.process_id()?;
+    Some((pid, Process::open(pid)?))
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -183,18 +191,23 @@ impl Ptys {
         // Quitting an agent should leave a usable prompt in its folder.
         let follow_up = matches!(launch, Launch::Direct(_)).then(|| prepare(shell.builder()));
 
+        let closed = self.closed.read().unwrap();
+        if *closed {
+            return Err("Physarum is closing".into());
+        }
         let pair = native_pty_system().openpty(size(req.cols, req.rows)).map_err(|e| e.to_string())?;
         let mut child = pair.slave.spawn_command(first).map_err(|e| e.to_string())?;
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-        let killer = Arc::new(Mutex::new(Some(child.clone_killer())));
+        let running = Arc::new(Mutex::new(Some(program(&*child).ok_or("The program ended at once")?)));
 
         let (input, input_rx) = mpsc::channel::<Vec<u8>>();
         let (output, output_rx) = mpsc::sync_channel::<Output>(MAX_CHUNKS);
         let last_input = Arc::new(Mutex::new(Instant::now()));
         let flow = Arc::new(Flow::default());
-        let session = Session { flow: flow.clone(), master: pair.master, input, last_input: last_input.clone(), killer: killer.clone() };
+        let session = Session { flow: flow.clone(), master: pair.master, input, last_input: last_input.clone(), program: running.clone() };
         self.live.lock().unwrap().insert(req.id.clone(), session);
+        drop(closed);
 
         // Writing can block when a program isn't reading, so it gets its own thread.
         thread::spawn(move || {
@@ -222,12 +235,12 @@ impl Ptys {
         thread::spawn(move || {
             let mut code = child.wait().map_or(1, |s| s.exit_code());
             if let Some(shell) = follow_up {
-                let mut killer = killer.lock().unwrap();
-                if killer.is_some()
+                let mut running = running.lock().unwrap();
+                if running.is_some()
                     && let Ok(mut shell) = slave.spawn_command(shell)
                 {
-                    *killer = Some(shell.clone_killer());
-                    drop(killer);
+                    *running = program(&*shell);
+                    drop(running);
                     let _ = output.send(Output::Shell);
                     code = shell.wait().map_or(1, |s| s.exit_code());
                 }
@@ -264,18 +277,20 @@ impl Ptys {
     }
 
     pub fn kill(&self, id: &str) {
-        let killer = self.live.lock().unwrap().get(id).map(|s| {
+        let program = self.live.lock().unwrap().get(id).map(|s| {
             s.flow.close();
-            s.killer.clone()
+            s.program.clone()
         });
-        if let Some(killer) = killer
-            && let Some(mut killer) = killer.lock().unwrap().take()
+        if let Some(program) = program
+            && let Some((pid, process)) = program.lock().unwrap().take()
         {
-            let _ = killer.kill();
+            family::end(pid, &process);
         }
     }
 
+    /// End everything, for good.
     pub fn kill_all(&self) {
+        *self.closed.write().unwrap() = true;
         let ids: Vec<String> = self.live.lock().unwrap().keys().cloned().collect();
         for id in ids {
             self.kill(&id);
@@ -349,5 +364,23 @@ mod tests {
         flow.sent(MAX_AHEAD);
         flow.close();
         assert!(timed(&flow) < Duration::from_millis(50), "a closed pane never waits");
+    }
+
+    #[test]
+    fn nothing_starts_once_the_app_quits() {
+        let ptys = Ptys::default();
+        let spawn = |id: &str| {
+            let request = serde_json::json!({ "id": id, "cwd": std::env::temp_dir(), "command": "ping -n 60 127.0.0.1", "cols": 80, "rows": 24, "shell": "", "lead": false, "team": false, "canAddTasks": false, "mayCommit": false, "mayEdit": false });
+            ptys.spawn(serde_json::from_value(request).unwrap(), &[], None, Channel::new(|_| Ok(())))
+        };
+        spawn("a").unwrap();
+        assert!(!ptys.is_empty());
+        ptys.kill_all();
+        assert!(spawn("b").is_err());
+        let start = Instant::now();
+        while !ptys.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }

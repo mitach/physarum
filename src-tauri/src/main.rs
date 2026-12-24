@@ -5,6 +5,7 @@ mod awake;
 mod calls;
 mod claude;
 mod command;
+mod family;
 mod hooks;
 mod jobs;
 mod mcp;
