@@ -3,6 +3,7 @@ import { api } from '../api'
 import { giveCard, startCard } from '../board'
 import { currentCard, cardTitle, listItems, parseLabels, sameProject, STAGES } from '../cards'
 import { takesModel } from '../review'
+import { MODELS } from '../roles'
 import { actions, activeWorkspace, agentFor, folderName, knownProjects, notify, shortBranch, useStore } from '../store'
 import type { Card, Pane } from '../types'
 import { Confirm } from './Confirm'
@@ -11,7 +12,6 @@ import { Modal } from './Modal'
 /** Windows limits a command line to 32,767 characters, and the task is passed on one. */
 const MAX_TEXT = 15000
 const MAX_TRIES = 6
-const MODELS = ['opus', 'sonnet', 'haiku', 'fable']
 
 const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const fileName = (path: string) => path.split('\\').pop()!
@@ -35,6 +35,7 @@ export function TaskDialog() {
   const [tries, setTries] = useState<{ agentId: string; model: string }[]>([])
   const [after, setAfter] = useState(card?.after ?? '')
   const [priority, setPriority] = useState<Card['priority'] | ''>(card?.priority ?? '')
+  const [role, setRole] = useState(card?.role ?? '')
   const [labels, setLabels] = useState(card?.labels?.join(', ') ?? '')
   const [files, setFiles] = useState(card?.files ?? [])
   // Files stay together, so an agent can be given just this task's folder.
@@ -73,6 +74,7 @@ export function TaskDialog() {
     if (!ready) return
     const details: Partial<Card> = {
       agentId: agentId || undefined,
+      role: role || undefined,
       model: (takesModel(agent?.command ?? '') && model.trim()) || undefined,
       priority: priority || undefined,
       labels: parseLabels(labels),
@@ -187,6 +189,14 @@ export function TaskDialog() {
               <select value={after} onChange={(e) => setAfter(e.target.value)}>
                 <option value="">When I start it</option>
                 {open.map((p) => <option key={p.id} value={p.id}>After {describe(p)}</option>)}
+              </select>
+            </Field>
+          )}
+          {editable && state.roles.length > 0 && (
+            <Field name="Role">
+              <select value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="">None</option>
+                {state.roles.map((r) => <option key={r.id} value={r.id} title={r.about}>{r.name}</option>)}
               </select>
             </Field>
           )}

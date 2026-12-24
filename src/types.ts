@@ -1,3 +1,5 @@
+import type { AccentId, ThemeId } from './themes'
+
 export type Dir = 'row' | 'col'
 
 /** A tab's layout: panes at the leaves, `sizes` are fractions that sum to 1. */
@@ -38,6 +40,8 @@ export interface Pane {
   mayEdit?: boolean
   /** Its agent leads a job. */
   lead?: boolean
+  /** Its agent works on a job with others. */
+  team?: boolean
   /** Set when the pane works in its own copy of the project. */
   worktree?: { path: string; branch: string }
 }
@@ -74,6 +78,8 @@ export interface Card {
   /** The agent to start it with. Unset follows the board. */
   agentId?: string
   model?: string
+  /** The role its agent takes on. */
+  role?: string
   /** Paths of copies of the attached files, all in one folder. */
   files?: string[]
   /** The pane whose agent takes this task once it has finished its own. */
@@ -87,6 +93,10 @@ export interface Card {
   /** The lead's name for the task, such as T1, and those of tasks that must be done first. */
   task?: string
   needs?: string[]
+  /** Files and folders the task will change. Others that do too have to wait. */
+  touches?: string[]
+  /** How many messages its agent has sent to others. */
+  sent?: number
   /** The folder whose branch this starts from and is merged into. Unset means the project. */
   base?: string
   /** The agent that put this on the board. */
@@ -149,6 +159,12 @@ export interface PlannedTask {
   details: string
   /** Ids of tasks that must be accepted first. */
   after: string[]
+  role?: string
+  /** Unset follows the role, then the job. */
+  agent?: string
+  model?: string
+  /** Files and folders it will change. */
+  files?: string[]
 }
 
 /** Something the lead wants from the user. */
@@ -192,6 +208,10 @@ export interface Job extends JobLimits {
   asks: Ask[]
   /** What the lead hasn't been told yet. */
   news: string[]
+  /** What the agents want each other to know. */
+  notes?: { by: string; text: string }[]
+  /** Messages between agents that haven't arrived. */
+  mail?: { to: string; from: string; text: string }[]
   /** When each task last stopped, as far as the lead knows. */
   told: Record<string, number>
   /** When panes that hit a usage limit try again. */
@@ -203,6 +223,21 @@ export interface Job extends JobLimits {
 }
 
 export type AlertKind = 'waiting' | 'finished' | 'checks' | 'night'
+
+/** Who an agent is on a team. */
+export interface Role {
+  id: string
+  name: string
+  color: string
+  /** What the lead should use it for. */
+  about: string
+  /** What its agent is told. */
+  text: string
+  agentId?: string
+  model?: string
+  /** Whether the lead can use it. */
+  on: boolean
+}
 
 /** Text to start tasks from. */
 export interface Template {
@@ -248,6 +283,10 @@ export interface SavedState {
   activeId: string | null
   recentDirs: string[]
   fontSize: number
+  /** Empty for the built-in choice. */
+  terminalFont: string
+  theme: ThemeId
+  accent: AccentId
   /** Default shell, also opened when an agent quits. */
   shell: string
   cards: Card[]
@@ -260,6 +299,7 @@ export interface SavedState {
   /** The command that checks finished tasks, by project. */
   checks: Record<string, string>
   templates: Template[]
+  roles: Role[]
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
   night: Night | null
@@ -280,6 +320,8 @@ export interface SpawnRequest {
   mayCommit?: boolean
   mayEdit?: boolean
   lead?: boolean
+  /** The agent works on a job with others. */
+  team?: boolean
   canAddTasks: boolean
   shell: string
   cols: number

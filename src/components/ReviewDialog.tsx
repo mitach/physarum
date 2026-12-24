@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { attempt, cardTitle, STAGES } from '../cards'
 import { parseDiff, type FileDiff } from '../diff'
+import { highlight } from '../highlight'
 import { cancelChecks, cancelReview, checksFor, keepAttempt, runChecks, runReview, sendBack, takesModel } from '../review'
 import { actions, agentFor, shortBranch, useStore } from '../store'
 import type { Card } from '../types'
@@ -165,7 +166,7 @@ const File = memo(function File({ file, initiallyOpen, onLine }: { file: FileDif
           {file.lines.map((l, i) => (
             <div key={i} className={`line ${l.type}`} title={l.line ? 'Click to mention this line' : undefined} onClick={() => l.line && !getSelection()?.toString() && onLine(file.path, l.line)}>
               <i>{l.line}</i>
-              <span>{l.type === 'hunk' ? `… ${l.text}` : l.text || ' '}</span>
+              <span>{l.type === 'hunk' ? `… ${l.text}` : highlight(l.text || ' ', file.path).map(([kind, text], j) => (kind ? <span key={j} className={`t-${kind}`}>{text}</span> : text))}</span>
             </div>
           ))}
         </div>

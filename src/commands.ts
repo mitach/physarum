@@ -1,3 +1,4 @@
+import type { IconName } from './components/Icon'
 import { actions, activeWorkspace, BUILT_IN_AGENTS, paneKinds, useStore } from './store'
 
 export interface Command {
@@ -36,6 +37,7 @@ export const COMMANDS: Command[] = [
   { id: 'zoom', group: 'Panes', title: 'Maximize or restore pane', keys: 'Ctrl+Shift+Enter', run: () => actions.toggleZoom() },
   { id: 'tile', group: 'Panes', title: 'Tile panes evenly', keys: 'Ctrl+Shift+KeyG', run: () => actions.tile() },
   { id: 'restart', group: 'Panes', title: 'Restart pane', keys: 'Ctrl+Shift+KeyR', run: () => { const p = focusedPane(); if (p) actions.restartPane(p) } },
+  { id: 'find', group: 'Panes', title: 'Find in terminal', keys: 'Ctrl+Shift+KeyF', run: () => useStore.setState({ finding: focusedPane() ?? null }) },
   { id: 'close-pane', group: 'Panes', title: 'Close pane', keys: 'Ctrl+Shift+KeyW', run: () => { const p = focusedPane(); if (p) actions.closePane(p) } },
   { id: 'next-tab', group: 'Tabs', title: 'Next tab', keys: 'Ctrl+Tab', run: () => actions.cycle(1) },
   { id: 'prev-tab', group: 'Tabs', title: 'Previous tab', keys: 'Ctrl+Shift+Tab', run: () => actions.cycle(-1) },
@@ -46,6 +48,7 @@ export const COMMANDS: Command[] = [
     keys: `Ctrl+Digit${i + 1}`,
     run: () => actions.activateIndex(i)
   })),
+  { id: 'rename-tab', group: 'Tabs', title: 'Rename tab', run: () => useStore.setState((s) => ({ renaming: s.activeId })) },
   { id: 'close-tab', group: 'Tabs', title: 'Close tab', keys: 'Ctrl+Shift+KeyQ', run: () => { const w = activeWorkspace(); if (w) actions.requestCloseWorkspace(w.id) } },
   { id: 'task', group: 'Agents', title: 'New task', keys: 'Ctrl+Shift+KeyK', run: () => actions.open('task') },
   { id: 'plan', group: 'Agents', title: 'Plan tasks with AI', keys: 'Ctrl+Shift+KeyY', run: () => actions.open('plan') },
@@ -53,6 +56,7 @@ export const COMMANDS: Command[] = [
   { id: 'night', group: 'Agents', title: 'Overnight: work through tasks while you are away', keys: 'Ctrl+Shift+KeyU', run: () => actions.open('night') },
   { id: 'board', group: 'Agents', title: 'Show or hide tasks', keys: 'Ctrl+Shift+KeyL', run: () => actions.toggleBoard() },
   { id: 'full-board', group: 'Agents', title: 'Tasks of all projects', keys: 'Ctrl+Shift+KeyJ', run: () => actions.showFullBoard(!useStore.getState().fullBoard) },
+  { id: 'team', group: 'Agents', title: 'Your team: roles for agents...', run: () => actions.open('team') },
   { id: 'templates', group: 'Agents', title: 'Task templates...', run: () => actions.open('templates') },
   { id: 'broadcast', group: 'Agents', title: 'Send a prompt to several panes', keys: 'Ctrl+Shift+KeyB', run: () => actions.toggleBroadcast() },
   { id: 'worktrees', group: 'Agents', title: 'Worktrees: review and merge', keys: 'Ctrl+Shift+KeyM', run: () => actions.open('worktrees') },
@@ -94,3 +98,11 @@ export const hint = (id: string) => {
   const keys = COMMANDS.find((c) => c.id === id)?.keys
   return keys ? ` (${keyLabels(keys).join('+')})` : ''
 }
+
+const ICONS: Record<string, IconName> = {
+  launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
+  restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
+  'full-board': 'grid', templates: 'template', team: 'team', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
+}
+export const iconFor = (id: string): IconName =>
+  ICONS[id] ?? (id.startsWith('preset') ? 'template' : id.startsWith('add-shell') ? 'terminal' : /^(add|claude)-/.test(id) ? 'spark' : id.startsWith('font') ? 'eye' : 'arrow')

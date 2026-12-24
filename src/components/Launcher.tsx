@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { keyLabels } from '../commands'
-import { actions, activeWorkspace, MAX_PANES, paneKinds, useStore } from '../store'
+import { actions, activeWorkspace, folderName, MAX_PANES, paneKinds, useStore } from '../store'
+import { Icon, Logo } from './Icon'
 import { Modal } from './Modal'
+import { MoldCanvas } from './MoldCanvas'
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 
@@ -55,7 +57,7 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
           {presets.map((p) => (
             <span key={p.id} className="preset">
               <button type="button" title={p.cwd} onClick={() => actions.launch(p)}>{p.name}</button>
-              <button type="button" className="icon" aria-label={`Delete preset ${p.name}`} onClick={() => actions.deletePreset(p.id)}>×</button>
+              <button type="button" className="icon" aria-label={`Delete preset ${p.name}`} onClick={() => actions.deletePreset(p.id)}><Icon name="close" size={13} /></button>
             </span>
           ))}
         </div>
@@ -64,7 +66,7 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
         Project folder
         <span className="with-button">
           <input value={cwd} list="recent-dirs" spellCheck={false} autoFocus data-autofocus placeholder="C:\path\to\project" onChange={(e) => setCwd(e.target.value)} />
-          <button type="button" onClick={async () => setCwd((await api.pickFolder(cwd)) ?? cwd)}>Browse</button>
+          <button type="button" onClick={async () => setCwd((await api.pickFolder(cwd)) ?? cwd)}><Icon name="folder" />Browse</button>
         </span>
         <datalist id="recent-dirs">{recentDirs.map((d) => <option key={d} value={d} />)}</datalist>
       </label>
@@ -116,5 +118,27 @@ export function Launcher({ inline = false }: { inline?: boolean }) {
       )}
     </form>
   )
-  return inline ? <div className="welcome">{body}</div> : <Modal title="New tab">{body}</Modal>
+  return inline ? (
+    <div className="welcome">
+      <MoldCanvas />
+      <div className="hero">
+        <div className="brand"><Logo size={24} />Physarum</div>
+        <h1>Many agents.<br />One place to lead them.</h1>
+        <p>Run coding agents side by side, hand them tasks from a board, and merge only what you like.</p>
+        {recentDirs.length > 0 && (
+          <ul className="recent">
+            <li><h2>Recent projects</h2></li>
+            {recentDirs.slice(0, 4).map((d) => (
+              <li key={d}>
+                <button type="button" aria-pressed={cwd === d} onClick={() => setCwd(d)}>
+                  <Icon name="folder" /><span className="grow">{folderName(d)}<small title={d}>{d}</small></span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {body}
+    </div>
+  ) : <Modal title="New tab">{body}</Modal>
 }

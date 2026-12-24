@@ -24,6 +24,11 @@ export function Worked({ card }: { card: Card }) {
   )
 }
 
+export function RoleTag({ id }: { id?: string }) {
+  const role = useStore((s) => s.roles.find((r) => r.id === id))
+  return role ? <span className="role" style={{ '--c': role.color } as React.CSSProperties} title={role.about}>{role.name}</span> : null
+}
+
 export function CheckState({ card }: { card: Card }) {
   if (!card.check) return null
   const text = { running: 'Checks running...', passed: 'Checks passed', failed: 'Checks failed' }[card.check.state]

@@ -1,0 +1,74 @@
+/* Every color in the app comes from here. `light-dark()` follows each theme's color-scheme. */
+:root {
+  color-scheme: dark;
+  --base: #0c0f0d;
+  --panel: #141816;
+  --raised: #1b201d;
+  --hover: #252c28;
+  --line: rgb(226 240 232 / 0.09);
+  --line-strong: rgb(226 240 232 / 0.18);
+  --text: #e2e7e4;
+  --dim: #9ba7a1;
+  --shade: rgb(4 6 5 / 0.62);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 48px rgb(0 0 0 / 0.5);
+
+  /* What wants your attention, and what to press. */
+  --signal: light-dark(#875b00, #f2c14e);
+  --fill: #f2c14e;
+  --ink: #211803;
+  --ok: light-dark(#2d7129, #8ccf8e);
+  --bad: light-dark(#ab2f23, #f3958a);
+  --info: light-dark(#1f5da6, #86b6e8);
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --radius: 7px;
+  --radius-large: 12px;
+  --control: 30px;
+  --quick: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Cascadia Code', Consolas, monospace;
+}
+[data-theme='midnight'] {
+  --base: #0a0d15;
+  --panel: #111622;
+  --raised: #192031;
+  --hover: #232c41;
+  --line: rgb(205 220 255 / 0.09);
+  --line-strong: rgb(205 220 255 / 0.19);
+  --text: #e0e6f2;
+  --dim: #99a4ba;
+  --shade: rgb(4 6 12 / 0.62);
+}
+[data-theme='agar'] {
+  color-scheme: light;
+  --base: #ece9e0;
+  --panel: #fdfcf8;
+  --raised: #f4f1e9;
+  --hover: #e9e5d9;
+  --line: rgb(50 48 30 / 0.13);
+  --line-strong: rgb(50 48 30 / 0.27);
+  --text: #23271f;
+  --dim: #5c6458;
+  --shade: rgb(60 56 40 / 0.35);
+  --shadow: 0 1px 2px rgb(60 50 20 / 0.12), 0 16px 48px rgb(60 50 20 / 0.22);
+}
+[data-theme='contrast'] {
+  --base: #000;
+  --panel: #000;
+  --raised: #161616;
+  --hover: #2b2b2b;
+  --line: rgb(255 255 255 / 0.34);
+  --line-strong: rgb(255 255 255 / 0.62);
+  --text: #fff;
+  --dim: #c8c8c8;
+  --shade: rgb(0 0 0 / 0.75);
+}
+[data-accent='moss'] { --signal: light-dark(#3b6e12, #a9d46a); --fill: #a9d46a; --ink: #14200a; }
+[data-accent='coral'] { --signal: light-dark(#a8401f, #f79a7a); --fill: #f79a7a; --ink: #2a0f06; }
+[data-accent='sky'] { --signal: light-dark(#14619b, #7cc4f5); --fill: #7cc4f5; --ink: #04202f; }
+[data-accent='violet'] { --signal: light-dark(#6a45b0, #bfa5f5); --fill: #bfa5f5; --ink: #1a0f33; }

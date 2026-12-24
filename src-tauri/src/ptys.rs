@@ -13,6 +13,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::command::{Launch, plan, plan_with_prompt, with_model};
 use crate::claude;
 use crate::hooks::AgentHooks;
+use crate::mcp::Access;
 use crate::shells::{self, Shell};
 
 /// Set when the app itself is launched from an agent's terminal. Passing these on
@@ -55,6 +56,9 @@ pub struct SpawnRequest {
     /// The agent leads a job.
     #[serde(default)]
     lead: bool,
+    /// The agent works on a job with others.
+    #[serde(default)]
+    team: bool,
     /// Let the agent put tasks on the board.
     can_add_tasks: bool,
     /// Opened when there is no command, and after an agent quits.
@@ -106,7 +110,7 @@ impl Ptys {
         let hook_args = hooks.map_or_else(Vec::new, |h| claude::hook_args(command, &h.settings));
         let reports = !hook_args.is_empty();
         extra.extend(hook_args);
-        let tool_args = hooks.filter(|_| req.can_add_tasks || req.lead).map_or_else(Vec::new, |h| [claude::tool_args(command, &h.tools), claude::codex_tool_args(command, &h.tools_url)].concat());
+        let tool_args = hooks.filter(|_| req.can_add_tasks || req.lead || req.team).map_or_else(Vec::new, |h| [claude::tool_args(command, &h.tools), claude::codex_tool_args(command, &h.tools_url)].concat());
         if req.may_commit {
             extra.extend(claude::commit_args(command));
         }
@@ -134,7 +138,7 @@ impl Ptys {
         let launch = with_prompt.unwrap_or_else(|| plan(command, &extra));
         let mut first = prepare(launch.builder(&shell));
         if let Some(hooks) = hooks.filter(|_| listens) {
-            let (name, key) = hooks.env(&req.id, req.lead)?;
+            let (name, key) = hooks.env(&req.id, if req.lead { Access::Lead } else if req.team { Access::Team } else { Access::Agent })?;
             first.env(name, key);
         }
         // Quitting an agent should leave a usable prompt in its folder.

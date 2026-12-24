@@ -3,13 +3,17 @@ import { api } from './api'
 import type { Plan } from './plan'
 import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
 import type { Agent, AgentEvent, Card, Conflict, Job, Pane, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
+import type { OpenMenu } from './components/Menu'
+import { DEFAULT_ROLES } from './roles'
+import { applyTheme } from './themes'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | null
 
 export const MAX_PANES = 16
+const MAX_LOG = 200
 const FONT = { min: 8, max: 28, initial: 13 }
 
 export const DEFAULT_AGENTS: Agent[] = [
@@ -63,6 +67,11 @@ export interface State extends SavedState {
   /** Bumped to replace a pane's process with a fresh one. */
   generation: Record<string, number>
   confirmClose: string | null
+  menu: OpenMenu | null
+  /** The tab or pane whose name is being changed. */
+  renaming: string | null
+  /** The pane that is being searched. */
+  finding: string | null
   notice: string | null
   /** Shown while something slow happens. */
   busy: string | null
@@ -76,6 +85,9 @@ export const useStore = create<State>()(() => ({
   activeId: null,
   recentDirs: [],
   fontSize: FONT.initial,
+  terminalFont: '',
+  theme: 'forest',
+  accent: 'amber',
   shell: 'powershell',
   cards: [],
   board: false,
@@ -83,6 +95,7 @@ export const useStore = create<State>()(() => ({
   isolateCards: true,
   checks: {},
   templates: DEFAULT_TEMPLATES,
+  roles: DEFAULT_ROLES,
   agentTasks: true,
   night: null,
   job: null,
@@ -103,6 +116,9 @@ export const useStore = create<State>()(() => ({
   problems: {},
   generation: {},
   confirmClose: null,
+  menu: null,
+  renaming: null,
+  finding: null,
   notice: null,
   busy: null
 }))
@@ -317,13 +333,13 @@ export const actions = {
   },
 
   /** Open a new agent that begins with a card's task. */
-  async openForCard(card: Card, agentId: string, isolate: boolean, { note = '', quiet, mayCommit, mayEdit }: { note?: string; quiet?: boolean; mayCommit?: boolean; mayEdit?: boolean } = {}): Promise<string | undefined> {
+  async openForCard(card: Card, agentId: string, isolate: boolean, { note = '', quiet, mayCommit, mayEdit, team }: { note?: string; quiet?: boolean; mayCommit?: boolean; mayEdit?: boolean; team?: boolean } = {}): Promise<string | undefined> {
     if (get().busy) return undefined
     set({ busy: isolate ? 'Creating a worktree...' : 'Starting the agent...' })
     try {
       const pane = await preparePane(agentId, card.base ?? card.cwd, isolate)
       const filesDir = card.files?.[0]?.replace(/\\[^\\]+$/, '')
-      actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit, mayEdit }, promptFor(card) + note, quiet)
+      actions.openWith(card, { ...pane, model: card.model, filesDir, mayCommit, mayEdit, team }, promptFor(card) + note, quiet)
       return undefined
     } catch (e) {
       const problem = `Could not create a worktree. ${e}`
@@ -378,6 +394,10 @@ export const actions = {
     } finally {
       set({ busy: null })
     }
+  },
+  noteOnJob(text: string): void {
+    const { job } = get()
+    if (job) set({ job: { ...job, log: [...job.log, { at: Date.now(), text }].slice(-MAX_LOG) } })
   },
   /** Pass something from the user on to the lead, which goes back to work if it had finished. */
   tellLead(text: string): void {
@@ -527,6 +547,17 @@ export const actions = {
     if (name.trim()) patch(id, () => ({ name: name.trim() }))
   },
 
+  /** Open a tab with the same folder, panes and layout, each with a fresh agent. */
+  duplicateWorkspace(id: string): void {
+    const w = get().workspaces.find((x) => x.id === id)
+    if (!w) return
+    const counts: Record<string, number> = {}
+    for (const p of Object.values(w.panes)) {
+      const kind = p.agentId === 'shell' ? `shell:${p.shell ?? get().shell}` : p.agentId
+      counts[kind] = (counts[kind] ?? 0) + 1
+    }
+    void actions.launch({ name: w.name, cwd: w.cwd, tabs: 1, counts, isolate: w.isolate })
+  },
   renamePane(paneId: string, title: string): void {
     const w = get().workspaces.find((x) => x.panes[paneId])
     if (w) patch(w.id, () => ({ panes: { ...w.panes, [paneId]: { ...w.panes[paneId], title: title.trim() || undefined } } }))
@@ -638,6 +669,9 @@ const snapshot = (s: State): SavedState => ({
   activeId: s.activeId,
   recentDirs: s.recentDirs,
   fontSize: s.fontSize,
+  terminalFont: s.terminalFont,
+  theme: s.theme,
+  accent: s.accent,
   shell: s.shell,
   cards: s.cards,
   board: s.board,
@@ -645,6 +679,7 @@ const snapshot = (s: State): SavedState => ({
   isolateCards: s.isolateCards,
   checks: s.checks,
   templates: s.templates,
+  roles: s.roles,
   agentTasks: s.agentTasks,
   night: s.night,
   job: s.job,
@@ -664,6 +699,7 @@ export async function hydrate(): Promise<void> {
     aiReview: c.aiReview?.state === 'running' ? undefined : c.aiReview
   }))
   if (saved) set({ ...saved, cards, started: saved.activeId ? { [saved.activeId]: true } : {} })
+  applyTheme(get().theme, get().accent)
   set({ ready: true, shells })
   // Without readable state there is no telling which files are still needed.
   if (saved) api.keepAttachments(cards.flatMap((c) => c.files?.[0]?.split('\\').at(-2) ?? []))

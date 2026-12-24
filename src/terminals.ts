@@ -1,4 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
@@ -6,31 +7,10 @@ import { alert } from './alerts'
 import { api } from './api'
 import { cardTitle, currentCard } from './cards'
 import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
+import { terminalTheme } from './themes'
 import type { AgentEvent, PaneOutput } from './types'
 
-const THEME = {
-  background: '#15181b',
-  foreground: '#d6dade',
-  cursor: '#f0c36a',
-  cursorAccent: '#15181b',
-  selectionBackground: '#3d4a57',
-  black: '#24292e',
-  red: '#e5786d',
-  green: '#8fbf7f',
-  yellow: '#e3b85f',
-  blue: '#7aa7d9',
-  magenta: '#c393cf',
-  cyan: '#6fbdb5',
-  white: '#ccd1d6',
-  brightBlack: '#6e7881',
-  brightRed: '#f1968c',
-  brightGreen: '#abd69c',
-  brightYellow: '#f2ce82',
-  brightBlue: '#9cc1ea',
-  brightMagenta: '#d8b0e2',
-  brightCyan: '#93d6cf',
-  brightWhite: '#f3f5f7'
-}
+const fontStack = (font: string) => `${font ? `"${font.replace(/["\\]/g, '')}", ` : ''}"Cascadia Code", "Cascadia Mono", Consolas, monospace`
 
 /** Output pauses this long before an agent counts as finished. */
 const QUIET_MS = 2500
@@ -43,6 +23,9 @@ const SETTLE_MS = 1500
 const BEGIN_MS = 8000
 
 const live = new Map<string, TerminalSession>()
+useStore.subscribe((now, before) => {
+  if (now.theme !== before.theme || now.terminalFont !== before.terminalFont) for (const s of live.values()) s.restyle()
+})
 
 api.onAgentEvent((id, event) => live.get(id)?.report(event))
 api.onAgentTask((id, task) => actions.taskFromAgent(id.split(':')[0], task))
@@ -56,6 +39,7 @@ api.onNotificationClick((open) => {
 export class TerminalSession {
   readonly term: Terminal
   private fit = new FitAddon()
+  private search = new SearchAddon()
   private webgl: WebglAddon | null = null
   private ptyId: string
   private observer: ResizeObserver
@@ -80,8 +64,8 @@ export class TerminalSession {
   ) {
     this.ptyId = `${paneId}:${generation}`
     this.term = new Terminal({
-      theme: THEME,
-      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      theme: terminalTheme(useStore.getState().theme),
+      fontFamily: fontStack(useStore.getState().terminalFont),
       fontSize: useStore.getState().fontSize,
       scrollback: 8000,
       cursorBlink: true,
@@ -89,6 +73,7 @@ export class TerminalSession {
       windowsPty: navigator.userAgent.includes('Windows') ? { backend: 'conpty', buildNumber: 22621 } : undefined
     })
     this.term.loadAddon(this.fit)
+    this.term.loadAddon(this.search)
     this.term.loadAddon(new WebLinksAddon((_e, url) => api.openExternal(url)))
     this.term.open(host)
     this.term.attachCustomKeyEventHandler((e) => this.onKey(e))
@@ -166,6 +151,7 @@ export class TerminalSession {
           mayCommit: pane.mayCommit,
           mayEdit: pane.mayEdit,
           lead: pane.lead,
+          team: pane.team,
           canAddTasks: state.agentTasks,
           shell: pane.shell ?? state.shell,
           cols,
@@ -313,6 +299,24 @@ export class TerminalSession {
     clearTimeout(this.quietTimer)
     actions.setStatus(this.paneId, 'exited')
     actions.setActivity(this.paneId, 'idle')
+  }
+
+  /** Take on the look chosen in Settings. */
+  restyle(): void {
+    const { theme, terminalFont } = useStore.getState()
+    this.term.options.theme = terminalTheme(theme)
+    this.term.options.fontFamily = fontStack(terminalFont)
+    this.fitNow()
+  }
+
+  /** Select the next match, or the one before it. Returns whether there is any. */
+  find(text: string, back = false, typing = false): boolean {
+    if (!text) {
+      this.search.clearDecorations()
+      this.term.clearSelection()
+      return false
+    }
+    return back ? this.search.findPrevious(text) : this.search.findNext(text, { incremental: typing })
   }
 
   setFontSize(size: number): void {

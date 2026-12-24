@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkTasks, missing, readChange, readTasks } from '../src/jobplan.ts'
+import { checkTasks, clashing, missing, readChange, readTasks } from '../src/jobplan.ts'
 import type { Card } from '../src/types.ts'
 
 const t = (id: string, ...after: string[]) => ({ id, title: id, details: '', after })
@@ -45,4 +45,19 @@ test('changes only touch tasks that have not started', () => {
 test('a task waits until those before it are done, not for ones that are gone', () => {
   const cards = [card('T1', { stage: 'review' }), card('T2', { stage: 'done' }), card('T3', { needs: ['T1', 'T2', 'gone'] })]
   assert.deepEqual(missing(cards, cards[2]), ['T1'])
+})
+
+test('a plan can name roles, agents, models and files', () => {
+  const team = { roles: [{ id: 'r1', name: 'Tester' }], agents: [{ id: 'codex', name: 'Codex' }] }
+  assert.deepEqual(readTasks([{ id: 'T1', title: 'A', after: [], role: 'tester', agent: 'CODEX', model: 'x"y', files: ['a.ts', 3] }], team), [{ id: 'T1', title: 'A', details: '', after: [], role: 'r1', agent: 'codex', files: ['a.ts'] }])
+  assert.match(problem(() => readTasks([{ id: 'T1', title: 'A', after: [], role: 'Wizard' }], team)), /no role "Wizard". Choose from: Tester/)
+  const [t2] = readChange({ change: [{ id: 'T2', model: 'opus' }] }, [card('T2', { role: 'r1', touches: ['a'] })], team).change
+  assert.deepEqual([t2.role, t2.model, t2.files], ['r1', 'opus', ['a']])
+})
+
+test('tasks that change the same files take turns', () => {
+  const holds = (a: string[], b: string[], stage: Card['stage'] = 'working') => clashing([card('T1', { touches: a, stage })], card('T2', { touches: b })).length === 1
+  assert.ok(holds(['src/a.ts'], ['./SRC\\a.ts']) && holds(['src/'], ['src/a.ts']) && holds(['src/a/b.ts'], ['src/a/*.ts']) && holds(['**/*'], ['x']))
+  assert.ok(holds(['a'], ['a'], 'review'), 'finished work is not merged yet')
+  assert.ok(!holds(['src/a.ts'], ['src/a.tsx']) && !holds(['a'], ['a'], 'done') && !holds(['a'], ['a'], 'todo') && !holds([], ['a']))
 })

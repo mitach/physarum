@@ -1,11 +1,15 @@
 import { useEffect } from 'react'
 import { Board, FullBoard } from './components/Board'
 import { Broadcast } from './components/Broadcast'
-import { ConfirmClose, Settings, Shortcuts } from './components/Dialogs'
+import { ConfirmClose, Shortcuts } from './components/Dialogs'
 import { JobDialog } from './components/JobDialog'
 import { Launcher } from './components/Launcher'
+import { Menu } from './components/Menu'
 import { Notice } from './components/Notice'
 import { Palette } from './components/Palette'
+import { Rail } from './components/Rail'
+import { Settings } from './components/Settings'
+import { StatusBar } from './components/StatusBar'
 import { TabBar } from './components/TabBar'
 import { Worktrees } from './components/Worktrees'
 import { ChecksDialog } from './components/ChecksDialog'
@@ -13,6 +17,7 @@ import { NightDialog } from './components/NightDialog'
 import { PlanDialog } from './components/PlanDialog'
 import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
+import { TeamDialog } from './components/TeamDialog'
 import { TemplatesDialog } from './components/TemplatesDialog'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
@@ -20,12 +25,13 @@ import { activeWorkspace, useStore } from './store'
 import { TerminalSession } from './terminals'
 
 export function App() {
-  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy } = useStore()
+  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu } = useStore()
   const board = useStore((s) => s.board)
   const fullBoard = useStore((s) => s.fullBoard)
   const active = activeWorkspace(useStore())
   const focused = active?.focused
-  const modal = dialog !== null || confirmClose !== null || fullBoard
+  const modal = dialog !== null || confirmClose !== null || fullBoard || menu !== null
+  const typing = useStore((s) => s.renaming !== null || s.finding !== null)
 
   useEffect(() => {
     // Capture phase, so shortcuts win over the focused terminal.
@@ -38,6 +44,7 @@ export function App() {
       if (confirmClose || (dialog && command.id !== dialog)) return
       e.preventDefault()
       e.stopPropagation()
+      if (useStore.getState().menu) useStore.setState({ menu: null })
       if (!e.repeat || /^(focus|font|next|prev)/.test(command.id)) command.run()
     }
     window.addEventListener('keydown', onKey, true)
@@ -65,8 +72,8 @@ export function App() {
 
   // Return the keyboard to the focused terminal whenever nothing else needs it.
   useEffect(() => {
-    if (!modal && !broadcast && focused) TerminalSession.forPane(focused)?.term.focus()
-  }, [modal, broadcast, focused, activeId])
+    if (!modal && !broadcast && !typing && focused) TerminalSession.forPane(focused)?.term.focus()
+  }, [modal, broadcast, typing, focused, activeId])
 
   // Clicking a tab, a header or a button drops focus; typing should still land.
   useEffect(() => {
@@ -74,7 +81,7 @@ export function App() {
       requestAnimationFrame(() => {
         const s = useStore.getState()
         const at = document.activeElement
-        if (s.dialog || s.confirmClose || s.fullBoard || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
+        if (s.dialog || s.confirmClose || s.fullBoard || s.menu || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
         const pane = activeWorkspace(s)?.focused
         if (pane) TerminalSession.forPane(pane)?.term.focus()
       })
@@ -87,6 +94,7 @@ export function App() {
   return (
     <div className="app">
       <TabBar />
+      <Rail />
       <div className="middle">
         <main className="stage">
           {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId} />)}
@@ -106,10 +114,13 @@ export function App() {
       {dialog === 'night' && <NightDialog />}
       {dialog === 'plan' && <PlanDialog />}
       {dialog === 'templates' && <TemplatesDialog />}
+      {dialog === 'team' && <TeamDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}
-      {(busy || notice) && <Notice text={busy ?? notice ?? ''} />}
+      <StatusBar />
+      {menu && <Menu menu={menu} />}
+      {(busy || notice) && <Notice text={busy ?? notice ?? ''} busy={busy !== null} />}
     </div>
   )
 }

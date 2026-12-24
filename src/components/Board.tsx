@@ -5,8 +5,10 @@ import { hint } from '../commands'
 import { missing } from '../jobplan'
 import { actions, agentFor, folderName, paneOf, shortBranch, useStore } from '../store'
 import type { Card, Stage, Worktree } from '../types'
-import { CheckState, FinishButtons, isLed, Problem, summary, Worked } from './CardParts'
+import { CheckState, FinishButtons, isLed, Problem, summary, Worked, RoleTag } from './CardParts'
 import { Confirm } from './Confirm'
+import { Icon } from './Icon'
+import { openCardMenu } from './CardMenu'
 import { useProject, useProjects, type Project } from './useProject'
 
 export const CARD_DRAG = 'application/x-card'
@@ -36,8 +38,8 @@ export function Board({ cwd }: { cwd: string }) {
         <button title={`Have an agent suggest tasks${hint('plan')}`} onClick={() => actions.open('plan')}>Plan</button>
         <button title={`Have a lead split up a big job and run it${hint('job')}`} onClick={() => actions.open('job')}>Lead</button>
         <button title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
-        <button className="icon" aria-label="All projects" title={`All projects, full screen${hint('full-board')}`} onClick={() => actions.showFullBoard(true)}>⛶</button>
-        <button className="icon" aria-label="Hide tasks" title={`Hide${hint('board')}`} onClick={actions.toggleBoard}>×</button>
+        <button className="icon" aria-label="All projects" title={`All projects, full screen${hint('full-board')}`} onClick={() => actions.showFullBoard(true)}><Icon name="maximize" size={14} /></button>
+        <button className="icon" aria-label="Hide tasks" title={`Hide${hint('board')}`} onClick={actions.toggleBoard}><Icon name="close" size={14} /></button>
       </header>
       {cards.length > 0 && <Search value={query} onChange={setQuery} />}
       <Columns cards={cards} query={query} onQuery={setQuery} projects={{ [projectKey(cwd)]: { branch: branch ?? null, worktrees } }} refresh={refresh} />
@@ -90,7 +92,7 @@ export function FullBoard() {
         <button title={`Have a lead split up a big job and run it${hint('job')}`} onClick={() => actions.open('job')}>Lead</button>
         <button title={`Work through tasks while you are away${hint('night')}`} onClick={() => actions.open('night')}>Overnight</button>
         <button className="primary" title={`New task${hint('task')}`} onClick={() => actions.open('task')}>Add</button>
-        <button className="icon" aria-label="Back to terminals" title="Back to terminals (Esc)" onClick={() => actions.showFullBoard(false)}>×</button>
+        <button className="icon" aria-label="Back to terminals" title="Back to terminals (Esc)" onClick={() => actions.showFullBoard(false)}><Icon name="close" /></button>
       </header>
       <Columns cards={cards} query={query} onQuery={setQuery} projects={projects} refresh={refresh} showProject={!project} />
     </section>
@@ -156,7 +158,7 @@ function Columns({ cards, query, onQuery, projects, refresh, showProject }: Colu
           <section
             key={id}
             aria-label={name}
-            className={`card-stage ${over === id ? 'over' : ''}`}
+            className={`card-stage ${id === 'waiting' ? 'needs' : id} ${over === id ? 'over' : ''}`}
             onDragOver={(e) => {
               if (!isCard(e)) return
               e.preventDefault()
@@ -170,6 +172,7 @@ function Columns({ cards, query, onQuery, projects, refresh, showProject }: Colu
             }}
           >
             <h3>
+              <i className="stage-dot" />
               <span className="grow">{name} {here.length > 0 && <span className="count">{here.length}</span>}</span>
               {id === 'done' && here.length > 0 && <Confirm sure={`Delete these ${here.length}`} onConfirm={() => actions.deleteCards(here.map((c) => c.id))}>Clear...</Confirm>}
             </h3>
@@ -187,7 +190,7 @@ function Columns({ cards, query, onQuery, projects, refresh, showProject }: Colu
                 />
               )
             })}
-            {id === 'todo' && !cards.length && <p className="tip">Add a task, then start it or drag it onto an agent.</p>}
+            {id === 'todo' && !cards.length && <div className="empty"><Icon name="tasks" />Add a task, then start it or drag it onto an agent.<button className="primary" onClick={() => actions.open('task')}>Write a task</button></div>}
             {id === 'todo' && cards.length > 0 && !found.length && <p className="tip">No tasks match.</p>}
           </section>
         )
@@ -241,16 +244,18 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
       draggable
       onDragStart={(e) => e.dataTransfer.setData(CARD_DRAG, card.id)}
       data-card={card.id}
+      onContextMenu={(e) => openCardMenu(e, card)}
     >
       <div className="card-head">
         <button className="card-title" title={pane ? 'Go to its terminal' : 'Open task'} onClick={() => (pane ? actions.reveal(pane.id) : actions.editCard(card.id))}>
           {cardTitle(card)}
         </button>
-        <button className="icon" aria-label="Open task" title="Open task" onClick={() => actions.editCard(card.id)}>⋯</button>
+        <button className="icon" aria-label="Open task" title="Open task" onClick={() => actions.editCard(card.id)}><Icon name="edit" size={14} /></button>
       </div>
-      {(card.priority || !!card.labels?.length) && (
+      {(card.priority || card.role || !!card.labels?.length) && (
         <div className="labels">
           {card.priority && <span className={`priority ${card.priority}`}>{card.priority === 'high' ? 'High priority' : 'Low priority'}</span>}
+          <RoleTag id={card.role} />
           {card.labels?.map((l) => (
             <button key={l} style={{ '--label': labelColor(l) } as React.CSSProperties} title={`Show only ${l}`} onClick={() => onLabel(l)}>{l}</button>
           ))}

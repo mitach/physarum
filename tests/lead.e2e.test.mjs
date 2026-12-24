@@ -1,26 +1,18 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { openTab, sandbox, until } from './harness.mjs'
+import { gitProject, leader } from './job.mjs'
 
 const box = sandbox()
-const git = (...args) => execFileSync('git', ['-C', box.project, ...args], { encoding: 'utf8' }).trim()
 let app, page, errors
 async function launch() {
   ;({ app, page, errors } = await box.launch())
   page.setDefaultTimeout(12000)
 }
 before(async () => {
-  git('init', '-qb', 'main')
-  git('config', 'user.name', 'Test')
-  git('config', 'user.email', 'test@example.com')
-  git('config', 'commit.gpgsign', 'false')
-  git('config', 'core.autocrlf', 'false')
-  writeFileSync(join(box.project, 'readme.txt'), 'hello')
-  git('add', '-A')
-  git('commit', '-qm', 'Start')
+  gitProject(box)
   const state = box.state()
   state.agents[0].command = box.claude
   state.board = true
@@ -34,38 +26,9 @@ after(async () => {
   box.clean()
 })
 
-const dialog = () => page.getByRole('dialog')
+const { dialog, open, shut, agent, lead, type, tool, told } = leader(box, () => page)
 const shot = async (name) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}-${name}.png` })
-const open = async () => {
-  if (!(await dialog().count())) await page.keyboard.press('Control+Shift+KeyH')
-  await dialog().waitFor()
-}
-const shut = async () => {
-  if (await dialog().count()) await page.keyboard.press('Escape')
-}
-const agent = (text) => box.agents().filter((a) => a.log.includes(text))
 const copy = (name) => join(`${box.project}.worktrees`, name)
-/** Everything any lead process has logged. */
-const lead = () => box.agents().filter((a) => /You lead a job|\[Physarum\] The job was paused/.test(a.log)).map((a) => a.log).join('')
-const type = async (text) => {
-  await shut()
-  await page.locator('.pane', { hasText: 'Lead' }).locator('.term').click()
-  await page.keyboard.type(text)
-}
-/** Have the lead use a tool, and return what it was told. */
-async function tool(name, args = {}) {
-  const count = () => lead().split(`\n${name}:`).length
-  const was = count()
-  await type(`tool ${name} ${JSON.stringify(args)}`)
-  await page.keyboard.press('Enter')
-  await until(`${name} to answer`, () => count() > was)
-  return lead().split(`\n${name}:`).at(-1).split('\ngot:')[0]
-}
-async function told(text) {
-  await until(`the lead to hear "${text}"`, () => lead().includes(text))
-  // Its first line can be there before the rest and Enter.
-  await page.waitForTimeout(600)
-}
 
 test('the lead proposes a plan, and nothing starts before you approve it', async () => {
   await open()

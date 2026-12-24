@@ -7,6 +7,9 @@ import { giveCard } from '../board'
 import { TerminalSession } from '../terminals'
 import { CARD_DRAG } from './Board'
 import { Editable } from './Editable'
+import { Finder } from './Finder'
+import { Icon } from './Icon'
+import { openPaneMenu } from './MainMenu'
 
 const DRAG_TYPE = 'application/x-pane'
 const STATUS_TEXT: Record<Status, string> = { working: 'Working', quiet: 'Idle', attention: 'Waiting for you', exited: 'Ended' }
@@ -37,6 +40,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   const status = useStore((s) => s.status[pane.id] ?? 'quiet')
   const fontSize = useStore((s) => s.fontSize)
   const queued = useStore((s) => s.cards.filter((c) => c.after === pane.id).length)
+  const finding = useStore((s) => s.finding === pane.id)
   const [zone, setZone] = useState<Edge | 'center' | null>(null)
 
   useEffect(() => {
@@ -73,12 +77,12 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
         if (from && from !== pane.id) actions.dropPane(workspaceId, from, pane.id, zoneAt(e))
       }}
     >
-      <header draggable={!zoomed} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, pane.id)}>
+      <header draggable={!zoomed} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, pane.id)} onDoubleClick={(e) => e.target === e.currentTarget && actions.toggleZoom(pane.id)} onContextMenu={(e) => openPaneMenu(e, pane.id)}>
         <span className={`dot ${status}`} title={STATUS_TEXT[status]} />
-        <Editable value={pane.title ?? name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === name ? '' : v)} />
+        <Editable id={pane.id} value={pane.title ?? name} label="Pane name" onSave={(v) => actions.renamePane(pane.id, v === name ? '' : v)} />
         {pane.worktree ? (
           <button className="branch" title={`Own copy of the project in ${pane.worktree.path}${hint('worktrees')}`} onClick={() => actions.open('worktrees')}>
-            {shortBranch(pane.worktree.branch)}
+            <Icon name="branch" size={12} />{shortBranch(pane.worktree.branch)}
           </button>
         ) : (
           <span className="where" title={pane.cwd}>{folderName(pane.cwd)}</span>
@@ -86,14 +90,16 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
         {queued > 0 && <span className="queued" title="Tasks this agent takes when it has finished">{queued} next</span>}
         {status === 'attention' && <span className="flag">waiting</span>}
         <span className="pane-tools">
-          <button className="icon" aria-label="Restart pane" title={`Restart${hint('restart')}`} onClick={() => actions.restartPane(pane.id)}>↻</button>
+          <button className="icon" aria-label="Pane menu" title="More" data-menu onClick={(e) => openPaneMenu(e, pane.id)}><Icon name="more" size={14} /></button>
+          <button className="icon" aria-label="Restart pane" title={`Restart${hint('restart')}`} onClick={() => actions.restartPane(pane.id)}><Icon name="restart" size={14} /></button>
           <button className="icon" aria-label={zoomed ? 'Restore pane' : 'Maximize pane'} title={`${zoomed ? 'Restore' : 'Maximize'}${hint('zoom')}`} onClick={() => actions.toggleZoom(pane.id)}>
-            {zoomed ? '❐' : '□'}
+            <Icon name={zoomed ? 'restore' : 'maximize'} size={14} />
           </button>
-          <button className="icon" aria-label="Close pane" title={`Close${hint('close-pane')}`} onClick={() => actions.closePane(pane.id)}>×</button>
+          <button className="icon" aria-label="Close pane" title={`Close${hint('close-pane')}`} onClick={() => actions.closePane(pane.id)}><Icon name="close" size={14} /></button>
         </span>
       </header>
       <div className="term" ref={host} onContextMenu={() => void session.current?.pasteClipboard()} />
+      {finding && <Finder paneId={pane.id} />}
       {zone && <div className={`dropzone ${zone}`} />}
     </section>
   )

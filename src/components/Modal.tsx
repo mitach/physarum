@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useStore } from '../store'
+import { Icon } from './Icon'
 
 const close = () => useStore.setState({ dialog: null, confirmClose: null })
 
@@ -21,7 +22,10 @@ export function Modal({ title, className = '', children }: { title: string; clas
       }}
       onMouseDown={(e) => e.target === ref.current && close()}
     >
-      <div className="modal-body">{children}</div>
+      <div className="modal-body">
+        {children}
+        <button type="button" className="icon modal-close" aria-label="Close dialog" title="Close (Esc)" onClick={close}><Icon name="close" /></button>
+      </div>
     </dialog>
   )
 }

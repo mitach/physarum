@@ -2,9 +2,11 @@ import { alert } from './alerts'
 import { api } from './api'
 import { COMMIT_PROMPT, resolvePrompt, startCard, tell } from './board'
 import { byPriority, cardTitle } from './cards'
-import { checkTasks, missing, readChange, readTasks, taskText, tasksOf, type PlanChange } from './jobplan'
-import { checksFor, isSettled, plain } from './review'
+import { checkTasks, clashing, missing, readChange, readTasks, taskText, tasksOf, type PlanChange } from './jobplan'
+import { checksFor, isSettled, plain, takesModel } from './review'
+import { MODELS } from './roles'
 import { actions, notify, paneOf, useStore } from './store'
+import { addNote, deliver, heldBy, notesText, teamTool } from './team'
 import { TerminalSession } from './terminals'
 import type { Ask, Card, Job, JobLimits, PlannedTask } from './types'
 
@@ -14,16 +16,19 @@ const TICK_MS = 1000
 const COUNT_MS = 20_000
 const REST_MS = 30 * 60_000
 const MAX_PATCH = 60_000
-const MAX_LOG = 200
 
 const job = () => get().job
 const change = (next: Partial<Job>) => useStore.setState((s) => ({ job: s.job && { ...s.job, ...next } }))
 const jobCard = () => get().cards.find((c) => c.id === job()?.id)
 const tasks = () => tasksOf(get().cards, job()!)
-const note = (text: string) => change({ log: [...job()!.log, { at: Date.now(), text }].slice(-MAX_LOG) })
+const note = (text: string) => actions.noteOnJob(text)
 /** Queue something for the lead to read once it is free. */
 const news = (text: string) => change({ news: [...job()!.news, text] })
 const short = (text: string, max = 1200) => (text.length > max ? `${text.slice(0, max)}...` : text)
+
+/** Who the lead can give tasks to. */
+const team = () => ({ roles: get().roles.filter((r) => r.on), agents: get().agents.filter((a) => takesModel(a.command)) })
+const isClaude = (agentId: string) => /claude/i.test(get().agents.find((a) => a.id === agentId)?.command ?? '')
 
 const LEVELS = {
   steps: 'The user approves the plan, starts each task and approves each merge.',
@@ -31,26 +36,38 @@ const LEVELS = {
   alone: 'The user approves the plan. After that you decide, and only ask when you really cannot go on.'
 }
 
+function teamText(j: Job): string {
+  const { roles, agents } = team()
+  const name = agents.find((a) => a.id === j.worker)?.name
+  return [
+    roles.length && `Roles you can give a task. Its agent gets instructions for that role:\n${roles.map((r) => `- ${r.name}: ${r.about}`).join('\n')}\nUse a role where it helps. Most jobs need two or three of them, not all.`,
+    `Agents: ${agents.map((a) => a.name).join(', ')}. Leave agent out for ${name ?? 'the usual one'}.${agents.some((a) => isClaude(a.id)) ? ` Claude's models are haiku for simple and mechanical tasks, sonnet for most, and opus for hard ones. Leave model out when unsure.` : ''}`
+  ].filter(Boolean).join('\n\n')
+}
+
 const intro = (j: Job, goal: string) => `You lead a job in Physarum, an app that runs several coding agents side by side. You plan, review and decide. Other agents write the code, so don't change files yourself.
 
 Your tools, from the physarum server:
 - get_job()
-- propose_plan(summary, tasks: [{id, title, details, after}]), where after lists the ids of tasks that must be accepted first, or is []
+- propose_plan(summary, tasks: [{id, title, details, after, role, agent, model, files}]), where after lists the ids of tasks that must be accepted first, or is []
 - change_plan(reason, add, change, drop), with the same kind of tasks, and drop a list of ids
 - review_task(id)
 - accept_task(id, note)
 - message_task(id, text)
 - ask_user(question)
 - finish_job(summary)
+- add_note(text) and read_notes(), shared with all agents of the job
 
 How it works:
 1. Read the project. If the goal is unclear in a way that matters, use ask_user first.
-2. Call propose_plan with as few tasks as make sense. Each agent works alone in its own copy of the project and sees only its own task. Tasks at the same time shouldn't change the same parts of the same files.
+2. Call propose_plan with as few tasks as make sense. Each agent works alone in its own copy of the project and sees only its own task. List the files and folders each task will change in files: tasks that share some never run at the same time.
 3. Then stop and wait. Don't poll. Messages that begin with [Physarum] tell you what happened, and tasks start by themselves.
 4. When a task has finished, call review_task. Keep it brief: does it do what the task says, and is anything clearly wrong? Don't ask for matters of taste. Then accept_task, or message_task with what to fix.
 5. When an agent stopped with a question, answer it with message_task. Use ask_user for what only the user can decide.
 6. If something unexpected turns up, use change_plan.
 7. When the goal is met, call finish_job. The user merges the result.
+
+${teamText(j)}
 
 Your folder is the job's own branch, where accepted tasks are combined. ${LEVELS[j.level]} Up to ${j.atOnce} agents work at once.${checksFor(j.cwd) ? ` These checks run on finished work: ${checksFor(j.cwd)}` : ''}
 
@@ -139,9 +156,18 @@ const ask = (a: Omit<Ask, 'id'>) => {
 }
 const answered = (a: Ask) => change({ asks: job()!.asks.filter((x) => x.id !== a.id) })
 
+/** Who does a task: as planned, else as its role says, else the job's usual agent. */
+function assigned(t: PlannedTask, j: Job): Partial<Card> {
+  const role = get().roles.find((r) => r.id === t.role)
+  const agentId = t.agent ?? role?.agentId ?? j.worker
+  const model = t.model ?? role?.model
+  // Claude's model names mean nothing to the others.
+  return { role: role?.id, agentId, model: model && MODELS.includes(model) && !isClaude(agentId) ? undefined : model, touches: t.files }
+}
+
 function addTasks(list: PlannedTask[]): void {
   const j = job()!
-  for (const t of list) actions.addCards(j.cwd, [taskText(t)], { job: j.id, task: t.id, needs: t.after, base: j.dir, agentId: j.worker })
+  for (const t of list) actions.addCards(j.cwd, [taskText(t)], { job: j.id, task: t.id, needs: t.after, base: j.dir, ...assigned(t, j) })
 }
 
 function applyChange({ add, change: changed, drop }: PlanChange): void {
@@ -149,7 +175,7 @@ function applyChange({ add, change: changed, drop }: PlanChange): void {
   actions.deleteCards(gone.map((c) => c.id))
   for (const t of changed) {
     const card = tasks().find((c) => c.task === t.id)
-    if (card?.stage === 'todo') actions.patchCard(card.id, { text: taskText(t), needs: t.after })
+    if (card?.stage === 'todo') actions.patchCard(card.id, { text: taskText(t), needs: t.after, ...assigned(t, job()!) })
   }
   addTasks(add)
   for (const c of tasks()) if (c.needs?.some((id) => drop.includes(id))) actions.patchCard(c.id, { needs: c.needs.filter((id) => !drop.includes(id)) })
@@ -183,7 +209,7 @@ export async function decide(a: Ask, yes: boolean, comment = '', edited?: Planne
     answered(a)
     try {
       // Tasks may have started since the lead asked.
-      applyChange(readChange(a.change as unknown as Record<string, unknown>, tasks()))
+      applyChange(readChange(a.change as unknown as Record<string, unknown>, tasks(), team()))
       note(`You approved a change: ${short(a.text, 200)}`)
       news(`The user approved your change to the plan.${said}`)
     } catch (e) {
@@ -210,7 +236,7 @@ const find = (id: unknown): Card => {
 
 const stateOf = (card: Card): string => {
   const waits = missing(get().cards, card)
-  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : job()!.level === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
+  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || job()!.level === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
   if (card.stage === 'waiting') return card.pane && get().activity[card.pane.id] === 'needs-input' ? 'asks the user for permission' : 'stopped before it was done'
   return { working: 'being worked on', review: 'finished, waits for your review', done: 'accepted' }[card.stage]
 }
@@ -222,8 +248,9 @@ function describe(): string {
     `Goal:\n${jobCard()?.text}`,
     `State: ${j.state}. ${LEVELS[j.level]}`,
     list.length ? `Tasks:\n${list.join('\n')}` : 'There are no tasks yet. Use propose_plan.',
+    j.notes?.length ? `Notes:\n${notesText(j)}` : '',
     ...j.asks.map((a) => `Waiting for the user: ${a.kind}: ${short(a.text, 300)}`)
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
 }
 
 /** Combine a finished task into the job's branch. Returns what the lead should know. */
@@ -280,7 +307,7 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
 
   propose_plan({ summary, tasks: list }) {
     if (tasks().length) throw 'The plan was already approved. Use change_plan.'
-    const plan = readTasks(list)
+    const plan = readTasks(list, team())
     checkTasks(plan)
     // A better plan replaces one that is still waiting.
     change({ asks: job()!.asks.filter((a) => a.kind !== 'plan') })
@@ -291,7 +318,7 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
 
   change_plan({ reason, ...rest }) {
     if (!tasks().length) throw 'There is no approved plan yet. Use propose_plan.'
-    const wanted = readChange(rest, tasks())
+    const wanted = readChange(rest, tasks(), team())
     const why = String(reason ?? '')
     if (job()!.level === 'alone') {
       applyChange(wanted)
@@ -344,6 +371,9 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
     return 'The user sees your question. You get the answer as a message.'
   },
 
+  add_note: ({ text }) => addNote('The lead', text),
+  read_notes: () => notesText(job()!),
+
   finish_job({ summary }) {
     if (!String(summary ?? '').trim()) throw 'The summary is missing. Say what was done, how to try it, and anything left open.'
     const open = tasks().filter((c) => c.stage !== 'done')
@@ -359,10 +389,12 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
   }
 }
 
-/** Run a tool for the lead. */
+/** Run a tool for the lead, or for an agent on one of its tasks. */
 async function useTool(paneId: string, tool: string, args: Record<string, unknown>): Promise<string> {
   const j = job()
-  if (!j || jobCard()?.pane?.id !== paneId) throw 'This job is over. There is nothing left to lead.'
+  const worker = j && tasks().find((c) => c.pane?.id === paneId)
+  if (worker) return teamTool(worker, tool, args ?? {})
+  if (!j || jobCard()?.pane?.id !== paneId) throw 'This job is over. There is nothing left to do for it.'
   if (j.state === 'paused' && tool !== 'get_job') throw 'The user paused the job. Stop here until you hear that it continues.'
   return TOOLS[tool](args ?? {})
 }
@@ -416,6 +448,7 @@ async function step(j: Job): Promise<void> {
   if (Date.now() - counted >= COUNT_MS) await count()
   if (job()?.state !== j.state) return
 
+  deliver(job()!)
   report(job()!)
   for (const c of [card, ...tasks()]) {
     // Restarting is the only safe way on: its terminal may be showing a menu about the limit.
@@ -443,7 +476,7 @@ async function step(j: Job): Promise<void> {
 
   if (j.state !== 'working' || j.level === 'steps' || get().busy) return
   if (tasks().filter((c) => c.stage === 'working' || c.check?.state === 'running').length >= j.atOnce) return
-  const next = byPriority(tasks().filter((c) => c.stage === 'todo' && !missing(get().cards, c).length))[0]
+  const next = byPriority(tasks().filter((c) => c.stage === 'todo' && !missing(get().cards, c).length && !clashing(get().cards, c).length))[0]
   if (!next) return
   const problem = await startCard(next.id, { quiet: true })
   if (problem && job()) {

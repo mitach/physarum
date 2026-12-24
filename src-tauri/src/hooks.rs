@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::mcp;
+use crate::mcp::{self, Access};
 
 const EVENTS: [(&str, &str); 7] = [
     ("UserPromptSubmit", "working"),
@@ -50,22 +50,22 @@ pub struct AgentHooks {
 #[derive(Clone)]
 struct Caller {
     pane: String,
-    lead: bool,
+    access: Access,
 }
 
 /// A caller for each key. Every agent has its own, so none can speak for another.
 type Keys = Arc<Mutex<HashMap<String, Caller>>>;
 
-/// Called when the lead of a job uses a tool: the pane, the tool, its arguments.
+/// Called when an agent on a job uses a tool: the pane, the tool, its arguments.
 type OnCall = dyn Fn(&str, &str, &Value) -> Result<String, String> + Send + Sync;
 
 impl AgentHooks {
     /// What an agent needs in its environment to be heard.
-    pub fn env(&self, pane: &str, lead: bool) -> Result<(&'static str, String), String> {
+    pub fn env(&self, pane: &str, access: Access) -> Result<(&'static str, String), String> {
         let mut random = [0u8; 24];
         getrandom::fill(&mut random).map_err(|e| e.to_string())?;
         let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        self.keys.lock().unwrap().insert(key.clone(), Caller { pane: pane.to_string(), lead });
+        self.keys.lock().unwrap().insert(key.clone(), Caller { pane: pane.to_string(), access });
         Ok(("PHYSARUM_TOKEN", key))
     }
 }
@@ -137,20 +137,20 @@ pub fn start(
         for mut request in server.incoming_requests() {
             let key = request.headers().iter().find(|h| h.field.equiv("X-Physarum-Token")).map(|h| h.value.to_string());
             let caller = key.filter(|_| *request.method() == Method::Post).and_then(|key| known.lock().unwrap().get(&key).cloned());
-            let Some(Caller { pane, lead }) = caller else {
+            let Some(Caller { pane, access }) = caller else {
                 let _ = request.respond(Response::empty(403));
                 continue;
             };
             let mut body = Vec::new();
             let read = request.as_reader().take(MAX_BODY).read_to_end(&mut body);
             if request.url() == "/mcp" {
-                if lead {
+                if access != Access::Agent {
                     // Merging takes a while, and other agents shouldn't have to wait for it.
                     let on_call = on_call.clone();
-                    thread::spawn(move || reply(request, mcp::answer(&body, true, |tool, arguments| on_call(&pane, tool, arguments))));
+                    thread::spawn(move || reply(request, mcp::answer(&body, access, |tool, arguments| on_call(&pane, tool, arguments))));
                     continue;
                 }
-                let answer = mcp::answer(&body, false, |_, arguments| {
+                let answer = mcp::answer(&body, access, |_, arguments| {
                     let task = mcp::task_text(arguments)?;
                     let count = added.entry(pane.clone()).or_default();
                     if *count >= MAX_TASKS {
@@ -199,8 +199,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let (task_tx, tasks) = mpsc::channel();
         let hooks = start(dir.path(), move |pane, event| tx.send((pane.to_string(), event)).unwrap(), move |pane, task| task_tx.send((pane.to_string(), task)).unwrap(), |pane, tool, _| Ok(format!("{pane} {tool}"))).unwrap();
-        let (_, key) = hooks.env("p1", false).unwrap();
-        let (_, lead) = hooks.env("boss", true).unwrap();
+        let (_, key) = hooks.env("p1", Access::Agent).unwrap();
+        let (_, lead) = hooks.env("boss", Access::Lead).unwrap();
         let text = std::fs::read_to_string(&hooks.settings).unwrap();
         assert!(!text.contains(&key), "token stays out of the file");
         let settings: Value = serde_json::from_str(&text).unwrap();

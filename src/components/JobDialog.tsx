@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { startCard } from '../board'
 import { cardTitle, duration, shortCount } from '../cards'
-import { missing, tasksOf } from '../jobplan'
+import { clashing, missing, tasksOf } from '../jobplan'
 import { decide, endJob, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
 import { checksFor, takesModel } from '../review'
 import { actions, activeWorkspace, folderName, knownProjects, paneOf, useStore } from '../store'
 import type { Ask, Card, Job, JobLimits, PlannedTask } from '../types'
-import { CheckState } from './CardParts'
+import { CheckState, RoleTag } from './CardParts'
 import { Confirm } from './Confirm'
 import { Modal } from './Modal'
 
@@ -45,11 +45,14 @@ function Limits({ value, onChange }: { value: JobLimits; onChange: (change: Part
   )
 }
 
+/** Kept while you look at something else. */
+let draft = ''
+
 function Setup() {
   const agents = useStore((s) => s.agents).filter((a) => takesModel(a.command))
   const projects = knownProjects()
   const [cwd, setCwd] = useState(() => useStore.getState().boardProject ?? activeWorkspace()?.cwd ?? projects[0])
-  const [goal, setGoal] = useState('')
+  const [goal, setGoal] = useState(draft)
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
   const [model, setModel] = useState('')
   const [worker, setWorker] = useState(agents[0]?.id ?? '')
@@ -58,11 +61,18 @@ function Setup() {
   const busy = useStore((s) => s.busy !== null)
   const set = (change: Partial<JobLimits>) => setLimits({ ...limits, ...change })
   const names = agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)
+  if (!agents.length) return (
+    <>
+      <h1>Give a lead a job</h1>
+      <p>A lead has to be Claude or Codex, and neither is among your agents.</p>
+      <div className="buttons"><button className="primary" onClick={() => useStore.setState({ dialog: 'settings' })}>Open settings</button></div>
+    </>
+  )
   return (
     <>
       <h1>Give a lead a job</h1>
       <p>Describe something big. A lead agent splits it up, has other agents do the parts, reviews their work and combines it on a branch of its own. You approve the plan first, and merge the result yourself.</p>
-      <textarea data-autofocus rows={6} value={goal} aria-label="Goal" placeholder="Add user accounts, with sign up, login and a profile page..." onChange={(e) => setGoal(e.target.value)} />
+      <textarea data-autofocus rows={6} value={goal} aria-label="Goal" placeholder="Add user accounts, with sign up, login and a profile page..." onChange={(e) => setGoal((draft = e.target.value))} />
       <div className="fields">
         {projects.length > 1 && (
           <label><span>Project</span>
@@ -77,6 +87,7 @@ function Setup() {
         </label>
         <Limits value={limits} onChange={set} />
       </div>
+      <Roles />
       <label className="check inline">
         <input type="checkbox" checked={limits.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
         Let Claude's agents commit their own work without asking
@@ -91,9 +102,24 @@ function Setup() {
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="buttons">
-        <button className="primary" disabled={!goal.trim() || !cwd || !agentId || busy} onClick={async () => setError((await startJob({ ...limits, cwd, goal: goal.trim(), agentId, model: model.trim() || undefined, worker })) ?? '')}>Start the lead</button>
+        <button className="primary" disabled={!goal.trim() || !cwd || !agentId || busy} onClick={async () => {
+          const problem = await startJob({ ...limits, cwd, goal: goal.trim(), agentId, model: model.trim() || undefined, worker })
+          if (!problem) draft = ''
+          setError(problem ?? '')
+        }}>Start the lead</button>
       </div>
     </>
+  )
+}
+
+/** Who the lead can choose from. */
+function Roles() {
+  const roles = useStore((s) => s.roles).filter((r) => r.on)
+  return (
+    <div className="role-list">
+      {roles.length ? roles.map((r) => <RoleTag key={r.id} id={r.id} />) : <small>The lead has no roles to give out.</small>}
+      <button className="link" onClick={() => useStore.setState({ dialog: 'team' })}>Edit the team</button>
+    </div>
   )
 }
 
@@ -136,6 +162,12 @@ function Running({ job }: { job: Job }) {
           {tasks.map((c) => <Task key={c.id} card={c} job={job} />)}
         </section>
       )}
+      {!!job.notes?.length && (
+        <details className="night-group">
+          <summary>Shared notes ({job.notes.length})</summary>
+          {job.notes.map((n, i) => <small className="note" key={i}><strong>{n.by}</strong> {n.text}</small>)}
+        </details>
+      )}
       <section className="night-group">
         <h2>Tell the lead something</h2>
         <form
@@ -171,9 +203,10 @@ function Running({ job }: { job: Job }) {
 function Task({ card, job }: { card: Card; job: Job }) {
   const state = useStore()
   const waits = missing(state.cards, card)
+  const held = clashing(state.cards, card)
   const asking = card.pane && state.activity[card.pane.id] === 'needs-input'
   const text =
-    card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : job.level === 'steps' ? 'Ready to start' : 'Next')
+    card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : held.length ? `Waits for ${held.join(', ')}, same files` : job.level === 'steps' ? 'Ready to start' : 'Next')
     : card.stage === 'working' ? 'Being worked on'
     : card.stage === 'waiting' ? (asking ? 'Needs your permission' : 'Stopped')
     : card.stage === 'review' ? 'The lead reviews it'
@@ -182,8 +215,9 @@ function Task({ card, job }: { card: Card; job: Job }) {
     <div className="row job-task">
       <strong>{card.task}</strong>
       <span className="grow">{cardTitle(card)}</span>
+      <RoleTag id={card.role} />
       <small className={asking ? 'error' : ''}>{text}</small>
-      {card.stage === 'todo' && !waits.length && job.level === 'steps' && job.state === 'working' && <button disabled={state.busy !== null} onClick={() => void startCard(card.id, { quiet: true })}>Start</button>}
+      {card.stage === 'todo' && !waits.length && !held.length && job.level === 'steps' && job.state === 'working' && <button disabled={state.busy !== null} onClick={() => void startCard(card.id, { quiet: true })}>Start</button>}
       {card.pane && card.stage !== 'done' && paneOf(state, card.pane.id) && <button onClick={() => actions.reveal(card.pane!.id)}>Terminal</button>}
     </div>
   )
@@ -198,6 +232,8 @@ function Request({ ask }: { ask: Ask }) {
   const chosen = tasks.filter((t) => t.on && t.title.trim()).map(({ on: _, ...t }): PlannedTask => t)
   const edit = (i: number, change: Partial<(typeof tasks)[number]>) => setTasks(tasks.map((t, j) => (i === j ? { ...t, ...change } : t)))
   const { change } = ask
+  const roles = useStore((s) => s.roles)
+  const agents = useStore((s) => s.agents)
   return (
     <section className="request" aria-label={TITLES[ask.kind]}>
       <h2>{TITLES[ask.kind]}{ask.task && `: ${ask.task}`}</h2>
@@ -207,8 +243,16 @@ function Request({ ask }: { ask: Ask }) {
           <input type="checkbox" aria-label={`Include ${t.id}`} checked={t.on} onChange={() => edit(i, { on: !t.on })} />
           <div className="grow">
             <input aria-label={`Title of ${t.id}`} value={t.title} onChange={(e) => edit(i, { title: e.target.value })} />
+            <div className="planned-who">
+              <select aria-label={`Role of ${t.id}`} value={t.role ?? ''} onChange={(e) => edit(i, { role: e.target.value || undefined })}>
+                <option value="">No role</option>
+                {roles.filter((r) => r.on || r.id === t.role).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              {(t.agent || t.model) && <small>{[agents.find((a) => a.id === t.agent)?.name, t.model].filter(Boolean).join(', ')}</small>}
+            </div>
             <details>
               <summary>{t.id}{t.after.length > 0 && `, after ${t.after.join(', ')}`}</summary>
+              {!!t.files?.length && <small className="note">Changes {t.files.join(', ')}</small>}
               <textarea aria-label={`Details of ${t.id}`} rows={5} value={t.details} onChange={(e) => edit(i, { details: e.target.value })} />
             </details>
           </div>

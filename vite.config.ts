@@ -5,5 +5,5 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 5183, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
-  build: { target: 'chrome120' }
+  build: { target: 'chrome135' }
 })

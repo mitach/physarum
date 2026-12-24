@@ -1,7 +1,9 @@
 import { api } from './api'
 import { cardTitle, currentCard, nextCard, promptFor } from './cards'
-import { missing, workerNote } from './jobplan'
+import { missing } from './jobplan'
+import { roleNote } from './roles'
 import { actions, agentFor, notify, paneOf, useStore } from './store'
+import { brief, dropMail, heldBy } from './team'
 import { TerminalSession } from './terminals'
 import type { Card } from './types'
 
@@ -73,7 +75,7 @@ export function tell(card: Card, text: string, restart = false): string | null {
 }
 
 function handOver(card: Card, paneId: string): boolean {
-  if (!send(paneId, card.unsent ?? promptFor(card))) return false
+  if (!send(paneId, card.unsent ?? promptFor(card) + roleNote(useStore.getState().roles.find((r) => r.id === card.role)))) return false
   const now = Date.now()
   const pane = paneOf(useStore.getState(), paneId)
   actions.patchCard(card.id, { stage: 'working', pane, started: now, tokensFrom: now, unsent: undefined, after: undefined })
@@ -139,14 +141,17 @@ async function tryStart(cardId: string, { isolate: must, ...options }: StartOpti
   if (job) {
     const waits = missing(s.cards, card)
     if (waits.length) return `It has to wait for ${waits.join(', ')}.`
-    const goal = s.cards.find((c) => c.id === job.id)?.text ?? ''
-    return actions.openForCard(card, agent.id, true, { ...options, note: workerNote(goal), mayCommit: job.mayCommit, mayEdit: job.mayEdit })
+    const held = heldBy(s.cards, card)
+    if (held) return `${card.task} ${held}.`
+    const problem = await actions.openForCard(card, agent.id, true, { ...options, note: brief(card, job), mayCommit: job.mayCommit, mayEdit: job.mayEdit, team: true })
+    if (!problem) dropMail(card.task!)
+    return problem
   }
   const isolate = (must || s.isolateCards || !!card.group) && (await api.gitProject(card.cwd)) !== null
   // Attempts in the same folder would overwrite each other.
   if (card.group && !isolate) return 'Comparing agents needs a git repository with a commit.'
   if (must && !isolate) return 'Its project needs a git repository with a commit.'
-  return actions.openForCard(card, agent.id, isolate, options)
+  return actions.openForCard(card, agent.id, isolate, { ...options, note: roleNote(s.roles.find((r) => r.id === card.role)) + (options.note ?? '') })
 }
 
 export function reopenCard(cardId: string): void {
