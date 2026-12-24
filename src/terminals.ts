@@ -1,3 +1,4 @@
+import { drafted } from './drafting'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -85,6 +86,7 @@ export class TerminalSession {
   private starting = true
   /** How much someone has typed without sending it. */
   private drafted = 0
+  private escaped = false
   private pasting = false
   /** Keys pressed while a message is being sent. They would end up inside it. */
   private late: string[] | null = null
@@ -161,11 +163,10 @@ export class TerminalSession {
   }
 
   private noticeTyping(data: string): void {
-    // Enter sends it, and Ctrl+C, Ctrl+U and Esc clear it. Other sequences are keys such as arrows.
-    if (/^[\r\x03\x15\x1b]$/.test(data)) this.drafted = 0
-    else if (data === '\x7f') this.drafted = Math.max(0, this.drafted - 1)
     // A key pressed at a question answers it, and leaves nothing behind.
-    else if ((!data.startsWith('\x1b') || data.startsWith('\x1b[200~')) && useStore.getState().activity[this.paneId] !== 'needs-input') this.drafted += [...data].length
+    const answer = useStore.getState().activity[this.paneId] === 'needs-input'
+    this.drafted = Math.min(drafted(this.drafted, data, this.escaped), answer ? this.drafted : Infinity)
+    this.escaped = data === '\x1b'
   }
 
   /** The last lines on the screen, as plain text. */

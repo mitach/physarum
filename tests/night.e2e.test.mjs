@@ -140,3 +140,25 @@ test('alert choices are kept', async () => {
   await dialog().getByRole('button', { name: 'Save' }).click()
   await until('them to be saved', () => box.state().alerts?.checks.phone === true && box.state().alerts.finished.pc === false)
 })
+
+test('beside the terminals, a task that asks comes first and leads to its agent', async () => {
+  const names = () => page.locator('.board .card-stage').evaluateAll((all) => all.map((s) => s.getAttribute('aria-label')))
+  // The tests before leave such tasks behind.
+  const old = page.locator('.board [aria-label="Needs you"] .card')
+  for (let left = await old.count(); left; left--) {
+    await old.first().click({ button: 'right', position: { x: 60, y: 60 } })
+    await page.getByRole('menuitem', { name: 'Done', exact: true }).click()
+    await until('one less', async () => (await old.count()) < left)
+  }
+  await until('the usual order', async () => (await names())[0] === 'To do')
+  await add('question on the board')
+  const card = page.locator('.board .card', { hasText: 'question on the board' })
+  await card.getByRole('button', { name: 'Start' }).click()
+  await card.getByText('Asks you something').waitFor()
+  assert.deepEqual((await names()).slice(0, 3), ['Needs you', 'To do', 'Working'])
+  const asking = panes(page).last()
+  await panes(page).first().locator('header').click()
+  await card.getByRole('button', { name: 'Answer' }).click()
+  await until('its terminal to have the keyboard', () => asking.evaluate((e) => e.classList.contains('focused')))
+  assert.deepEqual(errors, [])
+})

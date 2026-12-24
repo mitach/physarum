@@ -46,7 +46,8 @@ there is nothing in it that your branch doesn't have.
 
 The board beside your terminals holds the project's tasks. Press **Start** to open a new
 agent for a task, or drag its card onto an agent that is already running. Cards then move
-by themselves: Working, Needs you, and Review.
+by themselves: Working, Needs you, and Review. What needs you is on top, and **Answer**
+takes you to the agent that asks.
 
 - **Queue.** Drop a card on a busy agent, or choose "After ..." when writing it, and that
   agent takes it once it has finished. If its checks fail, the queue waits until they pass.

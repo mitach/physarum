@@ -46,6 +46,22 @@ test('the main menu runs commands, by mouse and keyboard', async () => {
   await until('Esc to close it', async () => (await page.getByRole('menu').count()) === 0)
 })
 
+test('tabs work with the keyboard', async () => {
+  const tabs = page.getByRole('tab')
+  await page.keyboard.press('Control+Shift+KeyT')
+  await openTab(page, box.project)
+  await until('a second tab', async () => (await tabs.count()) === 2)
+  await tabs.nth(1).focus()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Enter')
+  await until('the first one to open', async () => (await tabs.first().getAttribute('aria-selected')) === 'true')
+  await tabs.first().focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Delete')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close tab' }).click()
+  await until('one tab', async () => (await tabs.count()) === 1)
+})
+
 test('a pane is renamed from its menu, and typing goes back to the terminal', async () => {
   const pane = panes(page).first()
   await pane.locator('header').click({ button: 'right' })

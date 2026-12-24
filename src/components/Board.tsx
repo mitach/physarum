@@ -42,7 +42,7 @@ export function Board({ cwd }: { cwd: string }) {
         <button className="icon" aria-label="Hide tasks" title={`Hide${hint('board')}`} onClick={actions.toggleBoard}><Icon name="close" size={14} /></button>
       </header>
       {cards.length > 0 && <Search value={query} onChange={setQuery} />}
-      <Columns cards={cards} query={query} onQuery={setQuery} projects={{ [projectKey(cwd)]: { branch: branch ?? null, worktrees } }} refresh={refresh} />
+      <Columns cards={cards} query={query} onQuery={setQuery} projects={{ [projectKey(cwd)]: { branch: branch ?? null, worktrees } }} refresh={refresh} urgentFirst />
       <footer>
         <StartWith />
         <label className={`check inline ${branch === null ? 'off' : ''}`} title={branch === null ? 'This folder is not a git repository with a commit' : 'Each started task gets its own copy of the project'}>
@@ -143,15 +143,19 @@ interface ColumnsProps {
   projects: Record<string, Project>
   refresh: () => Promise<void>
   showProject?: boolean
+  /** Below each other only the first stages can be seen, so what waits for the user goes on top. */
+  urgentFirst?: boolean
 }
 
-function Columns({ cards, query, onQuery, projects, refresh, showProject }: ColumnsProps) {
+function Columns({ cards, query, onQuery, projects, refresh, showProject, urgentFirst }: ColumnsProps) {
   const agents = useStore((s) => s.agents)
   const [over, setOver] = useState<Stage | null>(null)
   const found = cards.filter((c) => matches(c, query, agents.find((a) => a.id === (c.pane?.agentId ?? c.agentId))?.name))
+  const urgent = urgentFirst && found.some((c) => c.stage === 'waiting')
+  const stages = urgent ? STAGES.toSorted((a, b) => +(b.id === 'waiting') - +(a.id === 'waiting')) : STAGES
   return (
     <div className="stages">
-      {STAGES.map(({ id, name }) => {
+      {stages.map(({ id, name }) => {
         const column = found.filter((c) => c.stage === id)
         const here = id === 'todo' ? byPriority(column) : column
         return (
@@ -220,6 +224,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
   const waits = useStore((s) => (led && card.stage === 'todo' ? missing(s.cards, card).join(', ') : ''))
   const tries = useStore((s) => attempt(s.cards, card))
   const stop = useStore((s) => card.stage === 'waiting' && card.pane && ['failed', 'blocked'].includes(s.activity[card.pane.id]))
+  const asks = useStore((s) => card.stage === 'waiting' && !!card.pane && s.activity[card.pane.id] === 'needs-input')
   const queue = useStore((s) => {
     const ahead = card.after && paneOf(s, card.after)
     if (!ahead) return null
@@ -263,6 +268,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
       )}
       {facts.length > 0 && <small>{facts.join(', ')}</small>}
       {stop && <small className="error">{card.said || 'An error stopped the agent.'}</small>}
+      {asks && <small>Asks you something in its terminal</small>}
       {queue && <small className="queued">{queue}</small>}
       {card.unsent && <small>Send the task once the agent is ready.</small>}
       {card.stage !== 'todo' && <small><Worked card={card} /></small>}
@@ -274,6 +280,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
         {(card.stage === 'todo' || (card.stage === 'waiting' && !card.pane)) && <button disabled={busy || !!waits} onClick={() => void startCard(card.id)}>Start</button>}
         {queue && <button onClick={() => actions.patchCard(card.id, { after: undefined })}>Leave queue</button>}
         {card.unsent && pane && <button className="primary" onClick={() => giveCard(card.id, pane.id)}>Send task</button>}
+        {card.stage === 'waiting' && pane && !card.unsent && !card.lead && <button className={asks ? 'primary' : ''} onClick={() => actions.reveal(pane.id)}>{asks ? 'Answer' : 'Go to it'}</button>}
         {card.lead && !review && <button onClick={() => useStore.setState({ dialog: 'job' })}>Open job</button>}
         {stopped && !card.lead && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
         {review && <button onClick={() => actions.reviewCard(card.id)}>Review</button>}
