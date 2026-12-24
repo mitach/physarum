@@ -81,6 +81,9 @@ for (let minute = 1; minute <= minutes; minute++) {
   }
   if (minute === 1 || minute % 2 === 0) await measure(minute)
 }
+// Left alone for a while, though the agents go on.
+await sleep(45_000)
+await measure('calm')
 console.log(JSON.stringify({ rounds, errors }))
 await app.close()
 rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
