@@ -18,6 +18,7 @@ import { NightDialog } from './components/NightDialog'
 import { PlanDialog } from './components/PlanDialog'
 import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
+import { ChoresDialog } from './components/ChoresDialog'
 import { Inbox } from './components/Inbox'
 import { UsageDialog } from './components/UsageDialog'
 import { TeamDialog } from './components/TeamDialog'
@@ -121,6 +122,7 @@ export function App() {
       {dialog === 'templates' && <TemplatesDialog />}
       {dialog === 'team' && <TeamDialog />}
       {dialog === 'inbox' && <Inbox />}
+      {dialog === 'chores' && <ChoresDialog />}
       {dialog === 'usage' && <UsageDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}

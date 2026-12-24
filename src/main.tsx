@@ -7,6 +7,7 @@ import './styles/dialogs.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { Crash } from './components/Crash'
+import { watchChores } from './caretaker'
 import { watchJob } from './lead'
 import { watchNight } from './night'
 import { watchCards } from './review'
@@ -18,4 +19,5 @@ void hydrate().then(() => {
   watchCards()
   watchNight()
   watchJob()
+  watchChores()
 })

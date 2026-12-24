@@ -59,7 +59,7 @@ function handle(line) {
     void report('UserPromptSubmit').then(() =>
       line.startsWith('limit') ? report('StopFailure', { error: 'rate_limit', last_assistant_message: 'Usage limit reached' })
       : line.startsWith('question') ? report('PermissionRequest')
-      : new Promise((r) => setTimeout(r, 300)).then(() => report('Stop', { last_assistant_message: `I did: ${line}` })))
+      : new Promise((r) => setTimeout(r, 300)).then(() => report('Stop', { last_assistant_message: line.startsWith('check') ? 'Nothing to do.' : `I did: ${line}` })))
   }
   if (line.startsWith('The project\'s checks failed')) {
     rmSync('bad.txt')

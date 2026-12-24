@@ -103,6 +103,8 @@ export interface Card {
   base?: string
   /** The agent that put this on the board. */
   addedBy?: string
+  /** The regular chore it came from. */
+  chore?: string
   /** Used by the agent since `tokensFrom`. Only known for Claude. */
   tokens?: Tokens
   tokensFrom?: number
@@ -260,6 +262,24 @@ export interface Role {
   on: boolean
 }
 
+/** Work that comes back regularly. */
+export interface Chore {
+  id: string
+  cwd: string
+  text: string
+  every: 'day' | 'workday' | 'week' | 'month'
+  /** Such as 09:00. */
+  time: string
+  /** When it is due next, and when it was last added. */
+  next: number
+  last?: number
+  on: boolean
+  agentId?: string
+  /** Start an agent when it is due, rather than only adding a task. */
+  start: boolean
+  mayCommit: boolean
+}
+
 /** Text to start tasks from. */
 export interface Template {
   id: string
@@ -320,6 +340,7 @@ export interface SavedState {
   /** The command that checks finished tasks, by project. */
   checks: Record<string, string>
   templates: Template[]
+  chores: Chore[]
   roles: Role[]
   /** What has to be true before work counts as done, by project. */
   doneMeans: Record<string, string>

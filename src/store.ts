@@ -10,7 +10,7 @@ import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } fr
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'usage' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'usage' | 'chores' | null
 
 export const MAX_PANES = 16
 const MAX_LOG = 200
@@ -95,6 +95,7 @@ export const useStore = create<State>()(() => ({
   isolateCards: true,
   checks: {},
   templates: DEFAULT_TEMPLATES,
+  chores: [],
   roles: DEFAULT_ROLES,
   doneMeans: {},
   lessons: {},
@@ -682,6 +683,7 @@ const snapshot = (s: State): SavedState => ({
   isolateCards: s.isolateCards,
   checks: s.checks,
   templates: s.templates,
+  chores: s.chores,
   roles: s.roles,
   doneMeans: s.doneMeans,
   lessons: s.lessons,

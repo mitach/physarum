@@ -57,6 +57,7 @@ export const COMMANDS: Command[] = [
   { id: 'board', group: 'Agents', title: 'Show or hide tasks', keys: 'Ctrl+Shift+KeyL', run: () => actions.toggleBoard() },
   { id: 'full-board', group: 'Agents', title: 'Tasks of all projects', keys: 'Ctrl+Shift+KeyJ', run: () => actions.showFullBoard(!useStore.getState().fullBoard) },
   { id: 'inbox', group: 'Agents', title: 'Inbox: everything that waits for you', keys: 'Ctrl+Shift+KeyI', run: () => actions.open('inbox') },
+  { id: 'chores', group: 'Agents', title: 'Chores: work that comes back regularly', run: () => actions.open('chores') },
   { id: 'usage', group: 'Agents', title: 'Usage: tokens by day, project and model', run: () => actions.open('usage') },
   { id: 'team', group: 'Agents', title: 'Your team: roles for agents...', run: () => actions.open('team') },
   { id: 'templates', group: 'Agents', title: 'Task templates...', run: () => actions.open('templates') },
@@ -104,7 +105,7 @@ export const hint = (id: string) => {
 const ICONS: Record<string, IconName> = {
   launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
   restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
-  'full-board': 'grid', templates: 'template', team: 'team', inbox: 'bell', usage: 'chart', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
+  'full-board': 'grid', templates: 'template', team: 'team', inbox: 'bell', usage: 'chart', chores: 'chore', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
 }
 export const iconFor = (id: string): IconName =>
   ICONS[id] ?? (id.startsWith('preset') ? 'template' : id.startsWith('add-shell') ? 'terminal' : /^(add|claude)-/.test(id) ? 'spark' : id.startsWith('font') ? 'eye' : 'arrow')

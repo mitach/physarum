@@ -1,4 +1,5 @@
 // Takes the pictures for the README: node tests/screenshots.mjs <folder>
+import { nextDue } from '../src/chores.ts'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -117,6 +118,10 @@ const shots = {
   }],
   plan: [{ cards: [...cards, jobCards[0]], job: { ...job, state: 'planning', asks: [{ id: 'p', kind: 'plan', text: 'First the database and the API, then the screens. Invites can be built next to the switcher. A tester goes through it all at the end.', tasks: planned }] } }, (page) => page.keyboard.press('Control+Shift+KeyH')],
   inbox: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyI')],
+  chores: [{ chores: [['Update the packages', 'week', true, 3], ['Look for bugs in recent changes', 'workday', true, 1], ['Check the documentation against the code', 'month', false, 8]].map(([text, every, start, days], i) => ({ id: `k${i}`, cwd: project, text, every, time: '08:00', start, mayCommit: true, on: i < 2, next: nextDue(every, '08:00', now), last: days < 7 ? nextDue(every, '08:00', now - 8 * 1440 * min) : undefined })) }, async (page) => {
+    await page.getByLabel('Main menu').click()
+    await page.getByRole('menuitem', { name: 'Chores' }).click()
+  }],
   usage: [{}, async (page) => {
     await page.keyboard.press('Control+Shift+KeyP')
     await page.getByLabel('Search commands').fill('usage')

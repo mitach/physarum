@@ -269,3 +269,11 @@ summary:hover { color: var(--text); }
 .usage thead th { color: var(--dim); }
 .usage tr > :first-child { text-align: left; }
 @media (max-width: 620px) { .usage-shares { grid-template-columns: 1fr; } }
+
+.chore { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.chore strong { font-weight: 600; }
+.chore small { display: block; }
+.chore.off .grow { color: var(--dim); }
+.ideas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ideas button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-height: 0; padding: 10px 13px; text-align: left; white-space: normal; }
+.ideas strong { display: block; font-weight: 600; }
