@@ -72,7 +72,7 @@ test('the result is tried, and the next lead knows what this one learned', async
   for (const id of ['T2', 'T3']) {
     await told(`${id} "commit`)
     await until(`${id} to stop`, () => lead().includes(`${id} "commit ${id === 'T2' ? 'two' : 'three'}.txt" has stopped`))
-    await tool('accept_task', { id, note: '' })
+    assert.match(await tool('accept_task', { id, note: '' }), /Merged into/)
   }
   assert.match(await tool('finish_job', { summary: 'Done.' }), /wants the result tried/)
   assert.match(await tool('finish_job', { summary: 'Done.', tried: 'Opened it twice.', learned: '- Run it with npm start' }), /The user reviews/)

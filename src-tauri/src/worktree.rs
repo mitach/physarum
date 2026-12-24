@@ -155,8 +155,16 @@ pub fn list(dir: &Path) -> Result<Vec<Worktree>, String> {
         .into_iter()
         .filter_map(|(path, branch)| Some((path, branch.filter(|b| b.starts_with(PREFIX))?)))
         .filter(|(path, _)| path.is_dir())
-        .map(|(path, branch)| describe(dir, path, branch))
+        .filter_map(|(path, branch)| match describe(dir, path.clone(), branch.clone()) {
+            // Removed since the list was made. That is no reason to hide the others.
+            Err(_) if !path.is_dir() || !exists(dir, &branch) => None,
+            found => Some(found),
+        })
         .collect()
+}
+
+fn exists(dir: &Path, branch: &str) -> bool {
+    checkouts(dir).is_ok_and(|all| all.iter().any(|(_, b)| b.as_deref() == Some(branch)))
 }
 
 /// Merge into the branch checked out in the project folder. A conflict undoes the merge
@@ -286,6 +294,24 @@ mod tests {
         assert_eq!(one.cwd, one.path.join("app"), "keeps the subfolder");
         assert!(git(&root, &["status", "--porcelain"]).unwrap().is_empty(), "the project stays clean");
         assert!(create(&root, "../ My Agent!").unwrap().path.ends_with("my-agent-1"));
+    }
+
+    #[test]
+    fn one_can_go_while_the_others_are_listed() {
+        let (_dir, root) = repo();
+        commit(&root, "app/a.txt", "1");
+        let stays = create(&root, "Stays").unwrap();
+        std::thread::scope(|scope| {
+            let busy = scope.spawn(|| {
+                for _ in 0..6 {
+                    let made = create(&root, "Goes").unwrap();
+                    assert!(remove(&root, &made.branch, true).unwrap().is_none());
+                }
+            });
+            while !busy.is_finished() {
+                assert!(list(&root).unwrap().iter().any(|w| w.branch == stays.branch));
+            }
+        });
     }
 
     #[test]

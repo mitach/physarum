@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { Used } from './spending'
 import type { AgentEvent, Conflict, PaneOutput, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
@@ -40,6 +41,8 @@ export const api = {
   tokensUsed: (session: string, from: number) => invoke<Tokens>('tokens_used', { session, from: new Date(from).toISOString() }),
 
   /** Stop Windows from going to sleep. */
+  /** What Claude used on this PC from an ISO time on. */
+  usageHistory: (days: number, from: string) => invoke<Used[]>('usage_history', { days, from }),
   keepAwake: (on: boolean) => invoke<void>('keep_awake', { on }),
 
   /** Null when the folder isn't a git repository with a commit. */

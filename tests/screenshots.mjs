@@ -75,6 +75,16 @@ const planned = [
   ['T3', 'Workspace switcher in the header', 'designer', ['T2']], ['T4', 'Invite people by email', 'builder', ['T2']], ['T5', 'Test the whole flow in a browser', 'tester', ['T3', 'T4'], 'haiku']
 ].map(([id, title, role, after, model]) => ({ id, title, role, after, model, details: '', files: [] }))
 const data = join(dir, 'data')
+// Invented logs, so that a picture never shows what someone really used.
+const claude = join(dir, 'claude')
+mkdirSync(join(claude, 'projects/demo'), { recursive: true })
+writeFileSync(join(claude, 'projects/demo/log.jsonl'), Array.from({ length: 30 }, (_, day) =>
+  [['acme-web', 'claude-opus-5-6', 9], ['docs', 'claude-haiku-5-5', 2], ['mobile-app', 'claude-sonnet-5-6', 5]].map(([name, model, size], i) => {
+    const weekend = [0, 6].includes(new Date(now - day * 1440 * min).getDay())
+    const tokens = Math.round(size * (weekend ? 6000 : 30000) * (1 + Math.sin(day * 1.7 + i * 2) * 0.6))
+    return JSON.stringify({ type: 'assistant', timestamp: new Date(now - day * 1440 * min - i * min).toISOString(), cwd: `C:\\code\\${name}`, message: { id: `${day}-${i}`, model, usage: { input_tokens: tokens, output_tokens: Math.round(tokens / 5), cache_read_input_tokens: tokens * 11 } } })
+  })
+).flat().join('\n'))
 const seed = (more) => {
   rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   mkdirSync(data)
@@ -102,10 +112,18 @@ const shots = {
   'pane-menu': [{}, (page) => page.locator('.pane > header').first().click({ button: 'right' })],
   team: [{}, async (page) => {
     await page.keyboard.press('Control+Shift+KeyH')
-    await page.getByRole('button', { name: 'Edit the team' }).click()
+    await page.getByText('Limits, model and team').click()
+  await page.getByRole('button', { name: 'Edit the team' }).click()
   }],
   plan: [{ cards: [...cards, jobCards[0]], job: { ...job, state: 'planning', asks: [{ id: 'p', kind: 'plan', text: 'First the database and the API, then the screens. Invites can be built next to the switcher. A tester goes through it all at the end.', tasks: planned }] } }, (page) => page.keyboard.press('Control+Shift+KeyH')],
   inbox: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyI')],
+  usage: [{}, async (page) => {
+    await page.keyboard.press('Control+Shift+KeyP')
+    await page.getByLabel('Search commands').fill('usage')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: '30 days' }).click()
+    await page.locator('.plot > button').nth(21).hover()
+  }],
   job: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyH')]
 }
 const only = process.argv[4]?.split(',')
@@ -118,12 +136,15 @@ try {
     if (key !== seeded || !app) {
       await app?.app.close()
       seed(state)
-      app = await start(data)
+      app = await start(data, { CLAUDE_CONFIG_DIR: claude })
       seeded = key
       await app.page.waitForTimeout(name === 'welcome' ? 2500 : 5500)
     }
     const { page } = app
     page.setDefaultTimeout(6000)
+    // A size such as 900x600 as the fifth argument.
+    const [width, height] = (process.argv[5] ?? '').split('x').map(Number)
+    if (height) await page.setViewportSize({ width, height })
     await act(page)
     await page.waitForTimeout(450)
     await page.screenshot({ path: join(out, `${name}.png`) })

@@ -170,6 +170,12 @@ fn tokens_used(session: String, from: String) -> usage::Tokens {
     claude::config_dir().map_or_else(Default::default, |config| usage::since(&config, &session, &from))
 }
 
+/// What Claude used on this PC in the last days.
+#[tauri::command(async)]
+fn usage_history(days: u64, from: String) -> Vec<usage::Used> {
+    claude::config_dir().map_or_else(Vec::new, |config| usage::history(&config, days, &from))
+}
+
 #[tauri::command]
 fn answer_call(calls: State<calls::Calls>, id: u64, ok: bool, text: String) {
     calls.answer(id, if ok { Ok(text) } else { Err(text) });
@@ -267,6 +273,7 @@ fn main() {
             run_review,
             stop_job,
             tokens_used,
+            usage_history,
             keep_awake,
             answer_call,
             notify,

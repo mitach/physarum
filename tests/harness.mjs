@@ -98,7 +98,7 @@ export function sandbox() {
         .map((f) => ({ id: f.replace('.log', ''), at: statSync(join(logs, f)).birthtimeMs, log: readFileSync(join(logs, f), 'utf8') }))
         .sort((a, b) => a.at - b.at),
     state: () => JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')),
-    launch: () => start(data, { FAKE_AGENT_LOGS: logs }),
+    launch: (env) => start(data, { FAKE_AGENT_LOGS: logs, ...env }),
     clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }

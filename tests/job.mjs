@@ -40,7 +40,9 @@ export function leader(box, getPage) {
     const was = count()
     await type(`tool ${name} ${JSON.stringify(args)}`)
     await getPage().keyboard.press('Enter')
-    await until(`${name} to answer`, () => count() > was)
+    await until(`${name} to answer`, () => count() > was).catch((e) => {
+      throw new Error(`${e.message}\nThe lead got:\n${lead().slice(-1500)}`)
+    })
     return lead().split(`\n${name}:`).at(-1).split('\ngot:')[0]
   }
   async function told(text) {

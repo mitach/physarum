@@ -27,6 +27,7 @@ const working = (text) => agent(`task:"${text}`)
 test('you can change your team', async () => {
   await open()
   await dialog().getByLabel('Goal').fill('Build it together')
+  await dialog().getByText('Limits, model and team').click()
   await dialog().getByRole('button', { name: 'Edit the team' }).click()
   await dialog().getByRole('button', { name: /^T ?Tester/ }).click()
   await dialog().getByLabel('What its agent is told').fill('Break things kindly.')

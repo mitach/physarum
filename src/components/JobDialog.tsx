@@ -76,7 +76,7 @@ function Setup() {
     <>
       <h1>Give a lead a job</h1>
       <p>Describe something big. A lead agent splits it up, has other agents do the parts, reviews their work and combines it on a branch of its own. You approve the plan first, and merge the result yourself.</p>
-      <textarea data-autofocus rows={6} value={goal} aria-label="Goal" placeholder="Add user accounts, with sign up, login and a profile page..." onChange={(e) => setGoal((draft = e.target.value))} />
+      <textarea data-autofocus rows={4} value={goal} aria-label="Goal" placeholder="Add user accounts, with sign up, login and a profile page..." onChange={(e) => setGoal((draft = e.target.value))} />
       <div className="fields">
         {projects.length > 1 && (
           <label><span>Project</span>
@@ -84,17 +84,14 @@ function Setup() {
           </label>
         )}
         <label><span>Lead</span><select value={agentId} onChange={(e) => setAgentId(e.target.value)}>{names}</select></label>
-        <label><span>Lead's model</span><input value={model} spellCheck={false} placeholder="Its default model" onChange={(e) => setModel(e.target.value)} /></label>
         <label><span>Agents for the tasks</span><select value={worker} onChange={(e) => setWorker(e.target.value)}>{names}</select></label>
         <label><span>Freedom</span>
           <select value={limits.level} onChange={(e) => set({ level: e.target.value as JobLimits['level'] })}>{LEVELS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
         </label>
-        <Limits value={limits} onChange={set} />
       </div>
       <label className="notes-top block"><span>Done means (optional)</span>
         <textarea rows={2} value={done} placeholder="There are tests for it. It works in dark mode. The README is up to date." onChange={(e) => setDone(e.target.value)} />
       </label>
-      <Roles />
       <fieldset className="extras">
         <legend>Take more care, for more tokens</legend>
         <Extra name="Question the plan" about="A second agent looks for holes in it before you see it." on={!!limits.debate} onChange={(debate) => set({ debate })} />
@@ -107,6 +104,14 @@ function Setup() {
           <textarea rows={6} aria-label="What earlier leads learned" value={lessons} onChange={(e) => useStore.setState((s) => ({ lessons: { ...s.lessons, [projectKey(cwd ?? '')]: e.target.value } }))} />
         </details>
       )}
+      <details className="notes-top">
+        <summary>Limits, model and team</summary>
+        <div className="fields">
+          <Limits value={limits} onChange={set} />
+          <label><span>Lead's model</span><input value={model} spellCheck={false} placeholder="Its default model" onChange={(e) => setModel(e.target.value)} /></label>
+        </div>
+        <Roles />
+      </details>
       <label className="check inline">
         <input type="checkbox" checked={limits.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
         Let Claude's agents commit their own work without asking

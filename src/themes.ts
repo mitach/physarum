@@ -70,7 +70,10 @@ const TERMINALS: Record<ThemeId, ITheme> = {
   contrast: { ...dark, background: '#000000', foreground: '#ffffff', cursorAccent: '#000000', selectionBackground: '#4a5a80', black: '#3a3a3a', brightBlack: '#a0a0a0' }
 }
 
-export const terminalTheme = (id: ThemeId): ITheme => TERMINALS[id] ?? dark
+export function terminalTheme(id: ThemeId): ITheme {
+  const theme = TERMINALS[id] ?? dark
+  return { ...theme, scrollbarSliderBackground: `${theme.foreground}2b`, scrollbarSliderHoverBackground: `${theme.foreground}4d`, scrollbarSliderActiveBackground: `${theme.foreground}66`, overviewRulerBorder: '#00000000' }
+}
 
 /** The rest of the colors are in `styles/tokens.css`, chosen by these attributes. */
 export function applyTheme(theme: ThemeId, accent: AccentId): void {

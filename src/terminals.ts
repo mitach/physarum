@@ -77,6 +77,8 @@ export class TerminalSession {
   /** Someone has typed something without sending it. */
   private drafting = false
   private pasting = false
+  /** Keys pressed while a message is being sent. They would end up inside it. */
+  private late: string[] | null = null
   private disposed = false
   /** Bytes drawn that the process hasn't heard of. */
   private undone = 0
@@ -92,6 +94,7 @@ export class TerminalSession {
       fontFamily: fontStack(useStore.getState().terminalFont),
       fontSize: useStore.getState().fontSize,
       scrollback: 8000,
+      overviewRuler: { width: 8 },
       cursorBlink: true,
       allowProposedApi: true,
       windowsPty: navigator.userAgent.includes('Windows') ? { backend: 'conpty', buildNumber: 22621 } : undefined
@@ -106,9 +109,8 @@ export class TerminalSession {
         if (data === '\r') actions.restartPane(this.paneId)
         return
       }
-      this.quietFor(ECHO_MS)
-      if (!this.pasting) this.noticeTyping(data)
-      api.write(this.ptyId, data)
+      if (this.late && !this.pasting) this.late.push(data)
+      else this.input(data)
     })
     this.term.onResize(({ cols, rows }) => {
       this.quietFor(SETTLE_MS)
@@ -141,6 +143,12 @@ export class TerminalSession {
   /** Sending a message now would send what someone is typing along with it. */
   get isDrafting(): boolean {
     return this.drafting
+  }
+
+  private input(data: string): void {
+    this.quietFor(ECHO_MS)
+    if (!this.pasting) this.noticeTyping(data)
+    api.write(this.ptyId, data)
   }
 
   private noticeTyping(data: string): void {
@@ -238,13 +246,18 @@ export class TerminalSession {
   /** Paste a prompt and submit it. */
   submit(text: string): void {
     if (this.dead) return
+    if (this.late) return void setTimeout(() => this.submit(text), 250)
+    this.late = []
     this.pasting = true
     this.term.paste(text)
     this.pasting = false
     // Agents treat an Enter arriving with the paste as a newline inside it.
     setTimeout(() => {
+      const late = this.late ?? []
+      this.late = null
       if (!this.dead) api.write(this.ptyId, '\r')
       this.expectWork()
+      if (!this.dead) for (const data of late) this.input(data)
     }, 200)
   }
 

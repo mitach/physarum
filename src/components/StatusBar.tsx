@@ -36,7 +36,7 @@ export function StatusBar() {
       {needs > 0 && <button className="needs" onClick={actions.focusAttention}><Icon name="bell" />{needs} {needs === 1 ? 'agent needs' : 'agents need'} you</button>}
       {working > 0 && <span style={{ '--agent': 'var(--info)' } as React.CSSProperties}><i className="dot" />{working} at work</span>}
       {idle > 0 && <span style={{ '--agent': 'var(--dim)' } as React.CSSProperties}><i className="dot quiet" />{idle} idle</span>}
-      {tokens > 0 && <span title="Claude tokens used by the tasks on this project's board, without those read from the cache"><Icon name="spark" />{shortCount(tokens)} tokens</span>}
+      {tokens > 0 && <button title="Claude tokens used by the tasks on this project's board, without those read from the cache. Click for all usage" onClick={() => actions.open('usage')}><Icon name="chart" />{shortCount(tokens)} tokens</button>}
       {checks && <button title={`Runs when an agent finishes: ${checks}`} onClick={() => useStore.setState({ dialog: 'checks' })}><Icon name="shield" />Checks on</button>}
     </footer>
   )

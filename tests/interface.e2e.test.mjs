@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { openTab, panes, sandbox, until } from './harness.mjs'
 
 const box = sandbox()
 let app, page, errors
 before(async () => {
-  ;({ app, page, errors } = await box.launch())
+  const logs = join(box.data, 'claude/projects/x')
+  mkdirSync(logs, { recursive: true })
+  const used = (id, hours, tokens, model) => JSON.stringify({ type: 'assistant', timestamp: new Date(Date.now() - hours * 3600_000).toISOString(), cwd: 'C:\\code\\shop.worktrees\\claude-1', message: { id, model, usage: { input_tokens: tokens, output_tokens: 0 } } })
+  writeFileSync(join(logs, 'a.jsonl'), [used('1', 1, 5000, 'claude-opus-5-6'), used('2', 24 * 12, 70000, 'claude-haiku-5-5')].join('\n'))
+  ;({ app, page, errors } = await box.launch({ CLAUDE_CONFIG_DIR: join(box.data, 'claude') }))
   page.setDefaultTimeout(5000)
 })
 after(async () => {
@@ -84,6 +90,23 @@ test('a task can be changed from its menu', async () => {
   await card.click({ button: 'right' })
   await pick('Done').click()
   await page.getByRole('region', { name: 'Done', exact: true }).getByText('door handle').waitFor()
+})
+
+test('usage adds up what the logs say', async () => {
+  await page.getByLabel('Main menu').click()
+  await pick('Usage').click()
+  const usage = page.getByRole('dialog', { name: 'Usage' })
+  const tile = (name) => usage.locator('.tiles > div', { hasText: name }).locator('dd').innerText()
+  await usage.getByText('Opus 5.6').waitFor()
+  assert.equal(await tile('Last 7 days'), '5k')
+  assert.equal(await usage.getByText('Haiku 5.5').count(), 0)
+  await usage.getByRole('button', { name: '30 days' }).click()
+  await usage.getByText('Haiku 5.5').waitFor()
+  assert.deepEqual([await tile('Last 5 hours'), await tile('Last 30 days')], ['5k', '75k'])
+  assert.deepEqual(await usage.locator('.bars').first().locator('span').allInnerTexts(), ['shop'])
+  await usage.getByRole('button', { name: /: 70,000 tokens/ }).focus()
+  await usage.locator('.chart-tip').getByText('70,000').waitFor()
+  await page.keyboard.press('Escape')
 })
 
 test('a theme shows right away and is kept', async () => {
