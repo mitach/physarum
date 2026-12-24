@@ -22,6 +22,28 @@ const SETTLE_MS = 1500
 /** An agent that reports begins its first task well within this, unless it has a question. */
 const BEGIN_MS = 8000
 
+/** How often to report what was drawn. Well below the limit in ptys.rs. */
+const DRAWN_STEP = 128 * 1024
+
+/** Terminals about to be set up. Each takes a moment, so the window shows first and they follow. */
+const upcoming: { urgent: boolean; run: () => void }[] = []
+let timer: ReturnType<typeof setTimeout> | undefined
+function setUpNext(): void {
+  timer = undefined
+  upcoming.splice(Math.max(0, upcoming.findIndex((u) => u.urgent)), 1)[0]?.run()
+  if (upcoming.length) timer = setTimeout(setUpNext)
+}
+/** Set up a terminal soon, the urgent one first. Returns a way to call it off. */
+export function setUpSoon(urgent: boolean, run: () => void): () => void {
+  const entry = { urgent, run }
+  upcoming.push(entry)
+  // A frame first, so that everything around the terminals is already there.
+  timer ??= setTimeout(() => requestAnimationFrame(() => (timer = setTimeout(setUpNext))))
+  return () => {
+    if (upcoming.includes(entry)) upcoming.splice(upcoming.indexOf(entry), 1)
+  }
+}
+
 const live = new Map<string, TerminalSession>()
 useStore.subscribe((now, before) => {
   if (now.theme !== before.theme || now.terminalFont !== before.terminalFont) for (const s of live.values()) s.restyle()
@@ -56,6 +78,8 @@ export class TerminalSession {
   private drafting = false
   private pasting = false
   private disposed = false
+  /** Bytes drawn that the process hasn't heard of. */
+  private undone = 0
 
   constructor(
     private paneId: string,
@@ -243,7 +267,12 @@ export class TerminalSession {
   }
 
   private print(data: Uint8Array): void {
-    this.term.write(data)
+    this.term.write(data, () => {
+      this.undone += data.length
+      if (this.undone < DRAWN_STEP) return
+      api.drawn(this.ptyId, this.undone)
+      this.undone = 0
+    })
     if (!this.reports) this.sawOutput()
   }
 

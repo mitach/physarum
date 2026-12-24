@@ -95,10 +95,8 @@ test('agents share notes and write to each other', async () => {
 test('the lead can look at a task and stop it, and you find its questions in the inbox', async () => {
   await told('T2 "commit two.txt" has stopped')
   assert.match(await tool('review_task', { id: 'T2' }), /check each point that applies:\nIt has a tail/)
-  // Answers after 300 ms, so this one is kept busy with a permission question instead.
   await tool('message_task', { id: 'T2', text: 'question' })
-  await until('T2 to ask', async () => (await page.getByRole('button', { name: /^Inbox/ }).textContent()) !== '')
-  assert.match(await tool('look_at_task', { id: 'T2' }), /asks the user for permission[^]*end of its terminal:[^]*fake agent/)
+  await until('T2 to ask', async () => /asks the user for permission[^]*end of its terminal:[^]*fake agent/.test(await tool('look_at_task', { id: 'T2' })))
   assert.match(await tool('stop_task', { id: 'T2' }), /isn't working/)
   await tool('ask_user', { question: 'Tail or no tail?' })
   await page.keyboard.press('Control+Shift+KeyI')

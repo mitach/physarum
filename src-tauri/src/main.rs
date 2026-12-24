@@ -92,6 +92,11 @@ fn pty_resize(ptys: State<Ptys>, id: String, cols: u16, rows: u16) {
 }
 
 #[tauri::command]
+fn pty_drawn(id: String, bytes: usize, ptys: State<Ptys>) {
+    ptys.drawn(&id, bytes);
+}
+
+#[tauri::command]
 fn pty_kill(ptys: State<Ptys>, id: String) {
     ptys.kill(&id);
 }
@@ -204,6 +209,17 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// The color of the saved theme, so that the window doesn't flash before the page is there.
+fn background(dir: &std::path::Path) -> tauri::window::Color {
+    let saved = std::fs::read(dir.join("state.json")).ok().and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok());
+    match saved.as_ref().and_then(|s| s["theme"].as_str()) {
+        Some("agar") => tauri::window::Color(236, 233, 224, 255),
+        Some("midnight") => tauri::window::Color(10, 13, 21, 255),
+        Some("contrast") => tauri::window::Color(0, 0, 0, 255),
+        _ => tauri::window::Color(12, 15, 13, 255),
+    }
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -236,6 +252,7 @@ fn main() {
             pty_spawn,
             pty_write,
             pty_resize,
+            pty_drawn,
             pty_kill,
             read_clipboard,
             write_clipboard,
@@ -287,7 +304,7 @@ fn main() {
                 .min_inner_size(720.0, 480.0)
                 .center()
                 .decorations(false)
-                .background_color(tauri::window::Color(16, 18, 20, 255))
+                .background_color(background(&dir))
                 // Otherwise Windows file drops swallow dragging tabs and panes.
                 .disable_drag_drop_handler()
                 .on_navigation(|url| matches!(url.host_str(), Some("tauri.localhost" | "localhost")) || url.scheme() == "tauri");

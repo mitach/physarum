@@ -95,6 +95,8 @@ export interface Card {
   needs?: string[]
   /** Files and folders the task will change. Others that do too have to wait. */
   touches?: string[]
+  /** The other attempt at the same task of a job. */
+  rival?: string
   /** How many messages its agent has sent to others. */
   sent?: number
   /** The folder whose branch this starts from and is merged into. Unset means the project. */
@@ -165,6 +167,8 @@ export interface PlannedTask {
   model?: string
   /** Files and folders it will change. */
   files?: string[]
+  /** Two agents do it, and the lead keeps the better result. */
+  compete?: boolean
 }
 
 /** Something the lead wants from the user. */
@@ -188,6 +192,12 @@ export interface JobLimits {
   /** What Claude's agents may do without asking. */
   mayCommit: boolean
   mayEdit: boolean
+  /** A second agent questions the plan before the user sees it. */
+  debate?: boolean
+  /** The lead may have two agents do an important task. */
+  compete?: boolean
+  /** Someone has to try the result before the job is finished. */
+  tryIt?: boolean
 }
 
 /** A goal that a lead agent splits up, hands out and puts back together. */
@@ -218,6 +228,10 @@ export interface Job extends JobLimits {
   rest?: Record<string, number>
   /** `by` is set on decisions. */
   log: { at: number; text: string; by?: 'you' | 'lead' }[]
+  /** What the second agent said about the plan. */
+  critique?: string
+  /** Until when the user is away, so that the lead decides alone. */
+  away?: number
   /** What has to be true before anything counts as done. */
   done?: string
   /** How the checks went on the job's branch, after everything accepted so far. */
@@ -309,6 +323,8 @@ export interface SavedState {
   roles: Role[]
   /** What has to be true before work counts as done, by project. */
   doneMeans: Record<string, string>
+  /** What leads found out about a project, for the next one. */
+  lessons: Record<string, string>
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
   night: Night | null

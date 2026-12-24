@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -82,7 +82,46 @@ enum Output {
     Exit(u32),
 }
 
+/// How much output may be on its way to the screen. A program that prints faster than it can
+/// be drawn has to wait, as in any terminal. Otherwise the backlog fills the memory, and
+/// Ctrl+C seems to do nothing until all of it has been shown.
+const MAX_AHEAD: usize = 1024 * 1024;
+/// Go on without an answer after this, so a hiccup in the window can't stop a program.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// Pieces of output read but not sent yet.
+const MAX_CHUNKS: usize = 128;
+
+#[derive(Default)]
+struct Flow {
+    /// Bytes sent and not drawn yet, and whether anyone still wants them.
+    ahead: Mutex<(usize, bool)>,
+    changed: Condvar,
+}
+
+impl Flow {
+    fn sent(&self, bytes: usize) {
+        self.ahead.lock().unwrap().0 += bytes;
+    }
+    fn drawn(&self, bytes: usize) {
+        let mut ahead = self.ahead.lock().unwrap();
+        ahead.0 = ahead.0.saturating_sub(bytes);
+        self.changed.notify_all();
+    }
+    fn close(&self) {
+        self.ahead.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+    fn wait(&self) {
+        let ahead = self.ahead.lock().unwrap();
+        let (mut ahead, waited) = self.changed.wait_timeout_while(ahead, PATIENCE, |(bytes, closed)| *bytes > MAX_AHEAD && !*closed).unwrap();
+        if waited.timed_out() {
+            ahead.0 = 0;
+        }
+    }
+}
+
 struct Session {
+    flow: Arc<Flow>,
     master: Box<dyn MasterPty + Send>,
     input: Sender<Vec<u8>>,
     last_input: Arc<Mutex<Instant>>,
@@ -151,9 +190,10 @@ impl Ptys {
         let killer = Arc::new(Mutex::new(Some(child.clone_killer())));
 
         let (input, input_rx) = mpsc::channel::<Vec<u8>>();
-        let (output, output_rx) = mpsc::channel::<Output>();
+        let (output, output_rx) = mpsc::sync_channel::<Output>(MAX_CHUNKS);
         let last_input = Arc::new(Mutex::new(Instant::now()));
-        let session = Session { master: pair.master, input, last_input: last_input.clone(), killer: killer.clone() };
+        let flow = Arc::new(Flow::default());
+        let session = Session { flow: flow.clone(), master: pair.master, input, last_input: last_input.clone(), killer: killer.clone() };
         self.live.lock().unwrap().insert(req.id.clone(), session);
 
         // Writing can block when a program isn't reading, so it gets its own thread.
@@ -175,7 +215,7 @@ impl Ptys {
             }
         });
 
-        thread::spawn(move || forward(output_rx, out, &last_input));
+        thread::spawn(move || forward(output_rx, out, &last_input, &flow));
 
         let live = self.live.clone();
         let slave = pair.slave;
@@ -216,8 +256,18 @@ impl Ptys {
         }
     }
 
+    /// The window has drawn some of the output.
+    pub fn drawn(&self, id: &str, bytes: usize) {
+        if let Some(session) = self.live.lock().unwrap().get(id) {
+            session.flow.drawn(bytes);
+        }
+    }
+
     pub fn kill(&self, id: &str) {
-        let killer = self.live.lock().unwrap().get(id).map(|s| s.killer.clone());
+        let killer = self.live.lock().unwrap().get(id).map(|s| {
+            s.flow.close();
+            s.killer.clone()
+        });
         if let Some(killer) = killer
             && let Some(mut killer) = killer.lock().unwrap().take()
         {
@@ -238,9 +288,13 @@ impl Ptys {
 }
 
 /// Send output to the window in order, merging bursts into one message.
-fn forward(rx: mpsc::Receiver<Output>, out: Channel<InvokeResponseBody>, last_input: &Mutex<Instant>) {
-    let send_data = |data: &mut Vec<u8>| data.is_empty() || out.send(InvokeResponseBody::Raw(std::mem::take(data))).is_ok();
+fn forward(rx: mpsc::Receiver<Output>, out: Channel<InvokeResponseBody>, last_input: &Mutex<Instant>, flow: &Flow) {
+    let send_data = |data: &mut Vec<u8>| {
+        flow.sent(data.len());
+        data.is_empty() || out.send(InvokeResponseBody::Raw(std::mem::take(data))).is_ok()
+    };
     while let Ok(first) = rx.recv() {
+        flow.wait();
         let mut data = Vec::new();
         let mut next = Some(first);
         if matches!(next, Some(Output::Data(_))) {
@@ -267,5 +321,33 @@ fn forward(rx: mpsc::Receiver<Output>, out: Channel<InvokeResponseBody>, last_in
         if !send_data(&mut data) {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_waits_for_the_screen() {
+        let flow = Arc::new(Flow::default());
+        let timed = |f: &Flow| {
+            let start = Instant::now();
+            f.wait();
+            start.elapsed()
+        };
+        flow.sent(MAX_AHEAD);
+        assert!(timed(&flow) < Duration::from_millis(50));
+        flow.sent(1);
+        let other = flow.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            other.drawn(10);
+        });
+        let waited = timed(&flow);
+        assert!(waited > Duration::from_millis(150) && waited < Duration::from_secs(3), "{waited:?}");
+        flow.sent(MAX_AHEAD);
+        flow.close();
+        assert!(timed(&flow) < Duration::from_millis(50), "a closed pane never waits");
     }
 }

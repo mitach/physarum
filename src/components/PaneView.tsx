@@ -4,7 +4,7 @@ import { hint } from '../commands'
 import type { Edge } from '../layout'
 import { actions, agentFor, folderName, paneName, shortBranch, useStore, type Status } from '../store'
 import { giveCard } from '../board'
-import { TerminalSession } from '../terminals'
+import { setUpSoon, TerminalSession } from '../terminals'
 import { CARD_DRAG } from './Board'
 import { Editable } from './Editable'
 import { Finder } from './Finder'
@@ -35,6 +35,7 @@ interface Props {
 export function PaneView({ pane, generation, workspaceId, focused, visible, zoomed }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const session = useRef<TerminalSession | null>(null)
+  const shown = useRef(visible)
   const color = useStore((s) => agentFor(s, pane).color)
   const name = useStore((s) => paneName(s, pane))
   const status = useStore((s) => s.status[pane.id] ?? 'quiet')
@@ -44,14 +45,23 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
   const [zone, setZone] = useState<Edge | 'center' | null>(null)
 
   useEffect(() => {
-    const s = new TerminalSession(pane.id, generation, host.current!)
-    session.current = s
-    const state = useStore.getState()
-    if (!state.fullBoard && state.workspaces.find((w) => w.id === workspaceId)?.focused === pane.id) s.term.focus()
-    return () => s.dispose()
+    const callOff = setUpSoon(focused && visible, () => {
+      const s = new TerminalSession(pane.id, generation, host.current!)
+      session.current = s
+      s.setVisible(shown.current)
+      const state = useStore.getState()
+      if (!state.fullBoard && !state.dialog && state.activeId === workspaceId && state.workspaces.find((w) => w.id === workspaceId)?.focused === pane.id) s.term.focus()
+    })
+    return () => {
+      callOff()
+      session.current?.dispose()
+    }
     // The slot is keyed by pane and generation, so this runs once per process.
   }, [])
-  useEffect(() => session.current?.setVisible(visible), [visible])
+  useEffect(() => {
+    shown.current = visible
+    session.current?.setVisible(visible)
+  }, [visible])
   useEffect(() => session.current?.setFontSize(fontSize), [fontSize])
 
   const dragging = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE)

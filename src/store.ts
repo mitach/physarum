@@ -97,6 +97,7 @@ export const useStore = create<State>()(() => ({
   templates: DEFAULT_TEMPLATES,
   roles: DEFAULT_ROLES,
   doneMeans: {},
+  lessons: {},
   agentTasks: true,
   night: null,
   job: null,
@@ -683,6 +684,7 @@ const snapshot = (s: State): SavedState => ({
   templates: s.templates,
   roles: s.roles,
   doneMeans: s.doneMeans,
+  lessons: s.lessons,
   agentTasks: s.agentTasks,
   night: s.night,
   job: s.job,
@@ -717,7 +719,7 @@ export async function hydrate(): Promise<void> {
   const { job } = get()
   if (job && job.state !== 'paused' && job.state !== 'ready') {
     const held = (saved?.cards ?? []).filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)
-    set({ job: { ...job, state: 'paused', before: job.state, why: 'closed', held: [...new Set([...job.held, ...held])], rest: {} } })
+    set({ job: { ...job, state: 'paused', before: job.state, why: 'closed', away: undefined, held: [...new Set([...job.held, ...held])], rest: {} } })
   }
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]

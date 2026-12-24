@@ -21,10 +21,10 @@ export const connectPhone = (channel: Channel | null) => void (phone = channel)
 
 /** Every alert goes through here, so each place gets the kinds chosen for it. */
 export function alert(alert: Alert): void {
-  const { alerts, night } = useStore.getState()
+  const { alerts, night, job } = useStore.getState()
   const wanted = alerts[alert.kind]
   // Whoever is asleep next to the PC only needs to hear that it is over.
-  const quiet = night && !night.ended
+  const quiet = (night && !night.ended) || (job?.away && alert.kind !== 'night')
   if (wanted.pc && !quiet && !document.hasFocus()) api.notify(alert.title, alert.body, alert.open)
   if (wanted.phone) phone?.send(alert).catch((e) => console.warn('Phone alert failed', e))
 }

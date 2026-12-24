@@ -2,7 +2,7 @@ import { alert } from './alerts'
 import { api } from './api'
 import { COMMIT_PROMPT, resolvePrompt, startCard, tell } from './board'
 import { byPriority, cardTitle, duration, projectKey, workedFor } from './cards'
-import { checkTasks, clashing, missing, readChange, readTasks, taskText, tasksOf, type PlanChange } from './jobplan'
+import { checkTasks, clashing, missing, readChange, readTasks, taskText, tasksOf, withLessons, type PlanChange } from './jobplan'
 import { checksFor, isSettled, plain, takesModel } from './review'
 import { MODELS } from './roles'
 import { actions, notify, paneOf, useStore } from './store'
@@ -31,10 +31,25 @@ const short = (text: string, max = 1200) => (text.length > max ? `${text.slice(0
 const team = () => ({ roles: get().roles.filter((r) => r.on), agents: get().agents.filter((a) => takesModel(a.command)) })
 const isClaude = (agentId: string) => /claude/i.test(get().agents.find((a) => a.id === agentId)?.command ?? '')
 
+/** While the user is away, nobody is there to approve anything. */
+const levelOf = (j: Job) => (j.away ? 'alone' : j.level)
+
 const LEVELS = {
   steps: 'The user approves the plan, starts each task and approves each merge.',
   key: 'The user approves the plan and changes to it. You decide the rest.',
   alone: 'The user approves the plan. After that you decide, and only ask when you really cannot go on.'
+}
+
+/** What the user asked for on top. */
+function extras(j: Job): string {
+  const lessons = get().lessons[projectKey(j.cwd)]
+  return [
+    j.debate && 'When you propose the plan, a second agent questions it first. You hear what it says, improve the plan where it is right, and propose it again.',
+    j.compete && 'For a task that is hard or decides a lot, set compete to true. Two agents then do it apart from each other, as T1 and T1b. Review both when both are finished, and accept the better one. The other is thrown away. This costs twice the tokens, so use it once or twice at most.',
+    j.tryIt && 'Before you finish, have a last task start the result and use it the way the user would, with the usual cases and a few odd ones. It fixes what is small and reports the rest. Then say in finish_job, as tried, what was tried and what happened.',
+    'In finish_job, add as learned what would have saved you time in this project: how to run or test it, where things are, traps. A few short lines, only what holds beyond this job.',
+    lessons && `Earlier leads learned this about the project. It may be out of date:\n${lessons}`
+  ].filter(Boolean).join('\n\n')
 }
 
 function teamText(j: Job): string {
@@ -50,14 +65,14 @@ const intro = (j: Job, goal: string) => `You lead a job in Physarum, an app that
 
 Your tools, from the physarum server:
 - get_job()
-- propose_plan(summary, tasks: [{id, title, details, after, role, agent, model, files}]), where after lists the ids of tasks that must be accepted first, or is []
+- propose_plan(summary, tasks: [{id, title, details, after, role, agent, model, files, compete}]), where after lists the ids of tasks that must be accepted first, or is []
 - change_plan(reason, add, change, drop), with the same kind of tasks, and drop a list of ids
 - review_task(id)
 - accept_task(id, note)
 - message_task(id, text)
 - look_at_task(id), to see what an agent is doing while it works, and stop_task(id)
 - ask_user(question)
-- finish_job(summary)
+- finish_job(summary, learned, tried)
 - add_note(text) and read_notes(), shared with all agents of the job
 
 How it works:
@@ -72,7 +87,9 @@ How it works:
 
 ${j.done ? `Work only counts as done when this is true. Check every point before you accept a task or finish the job, as far as it applies:\n${j.done}\n\n` : ''}${teamText(j)}
 
-Your folder is the job's own branch, where accepted tasks are combined. ${LEVELS[j.level]} Up to ${j.atOnce} agents work at once.${checksFor(j.cwd) ? ` These checks run on finished work: ${checksFor(j.cwd)}` : ''}
+${extras(j)}
+
+Your folder is the job's own branch, where accepted tasks are combined. ${LEVELS[levelOf(j)]} Up to ${j.atOnce} agents work at once.${checksFor(j.cwd) ? ` These checks run on finished work: ${checksFor(j.cwd)}` : ''}
 
 The goal:
 ${goal}`
@@ -150,6 +167,8 @@ export function endJob(): void {
   const j = job()
   if (!j) return
   if (j.state !== 'paused') pauseJob('you')
+  if (questioning) api.stopJob(questioning)
+  if (j.away) goAway()
   const open = tasks()
   actions.deleteCards(open.filter((c) => c.stage === 'todo').map((c) => c.id))
   // From here on these are tasks like any other, compared with the project itself.
@@ -177,15 +196,23 @@ function assigned(t: PlannedTask, j: Job): Partial<Card> {
 
 function addTasks(list: PlannedTask[]): void {
   const j = job()!
-  for (const t of list) actions.addCards(j.cwd, [taskText(t)], { job: j.id, task: t.id, needs: t.after, base: j.dir, ...assigned(t, j) })
+  for (const t of list) {
+    const second = `${t.id}b`
+    const twice = !!t.compete && !!j.compete && ![...tasks().map((c) => c.task), ...list.map((x) => x.id)].includes(second)
+    const card = { job: j.id, needs: t.after, base: j.dir, ...assigned(t, j) }
+    actions.addCards(j.cwd, [taskText(t)], { ...card, task: t.id, rival: twice ? second : undefined })
+    if (!twice) continue
+    // Another kind of agent makes for a better contest.
+    const other = team().agents.find((a) => a.id !== card.agentId)
+    actions.addCards(j.cwd, [taskText(t)], { ...card, task: second, rival: t.id, ...(other && { agentId: other.id, model: undefined }) })
+  }
 }
 
 function applyChange({ add, change: changed, drop }: PlanChange): void {
-  const gone = tasks().filter((c) => drop.includes(c.task!) && c.stage === 'todo')
+  const gone = tasks().filter((c) => (drop.includes(c.task!) || drop.includes(c.rival!)) && c.stage === 'todo')
   actions.deleteCards(gone.map((c) => c.id))
   for (const t of changed) {
-    const card = tasks().find((c) => c.task === t.id)
-    if (card?.stage === 'todo') actions.patchCard(card.id, { text: taskText(t), needs: t.after, ...assigned(t, job()!) })
+    for (const card of tasks().filter((c) => (c.task === t.id || c.rival === t.id) && c.stage === 'todo')) actions.patchCard(card.id, { text: taskText(t), needs: t.after, ...assigned(t, job()!) })
   }
   addTasks(add)
   for (const c of tasks()) if (c.needs?.some((id) => drop.includes(id))) actions.patchCard(c.id, { needs: c.needs.filter((id) => !drop.includes(id)) })
@@ -246,7 +273,7 @@ const find = (id: unknown): Card => {
 
 const stateOf = (card: Card): string => {
   const waits = missing(get().cards, card)
-  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || job()!.level === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
+  if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || levelOf(job()!) === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free'
   if (card.stage === 'waiting') return card.pane && get().activity[card.pane.id] === 'needs-input' ? 'asks the user for permission' : 'stopped before it was done'
   return { working: 'being worked on', review: 'finished, waits for your review', done: 'accepted' }[card.stage]
 }
@@ -256,7 +283,7 @@ function describe(): string {
   const list = tasks().map((c) => `- ${c.task} "${cardTitle(c)}": ${stateOf(c)}${c.needs?.length ? ` (after ${c.needs.join(', ')})` : ''}`)
   return [
     `Goal:\n${jobCard()?.text}`,
-    `State: ${j.state}. ${LEVELS[j.level]}`,
+    `State: ${j.state}. ${LEVELS[levelOf(j)]}`,
     list.length ? `Tasks:\n${list.join('\n')}` : 'There are no tasks yet. Use propose_plan.',
     j.notes?.length ? `Notes:\n${notesText(j)}` : '',
     ...j.asks.map((a) => `Waiting for the user: ${a.kind}: ${short(a.text, 300)}`)
@@ -286,6 +313,12 @@ async function accept(id: string, why: string): Promise<string> {
   actions.moveCard(card.id, 'done')
   note(`Accepted ${id}: ${short(why || cardTitle(card), 200)}`, 'lead')
   if (own) void discard(card, own.branch, own.path, j.dir)
+  const rival = card.rival && tasks().find((c) => c.task === card.rival && c.stage !== 'done')
+  if (rival) {
+    actions.noteOnCard(rival.id, `${id} was kept instead`)
+    actions.moveCard(rival.id, 'done')
+    if (rival.pane?.worktree) void discard(rival, rival.pane.worktree.branch, rival.pane.worktree.path, j.dir, true)
+  }
   const left = tasks().filter((c) => c.stage !== 'done')
   if (found?.ahead) void checkCombined(id, j)
   return [
@@ -295,9 +328,9 @@ async function accept(id: string, why: string): Promise<string> {
 }
 
 /** Close an accepted task's agent and remove its copy of the project. */
-async function discard(card: Card, branch: string, path: string, dir: string): Promise<void> {
+async function discard(card: Card, branch: string, path: string, dir: string, force = false): Promise<void> {
   if (card.pane && paneOf(get(), card.pane.id)) actions.closePane(card.pane.id, false)
-  const left = await api.removeWorktree(dir, branch, false).catch(() => true)
+  const left = await api.removeWorktree(dir, branch, force).catch(() => true)
   if (!left) actions.forgetWorktree(path)
 }
 
@@ -316,6 +349,44 @@ async function checkCombined(id: string, j: Job): Promise<void> {
   if (!ok) news(`After merging ${id}, the checks fail on the job's branch. Add a task to fix it unless a coming task does. End of the output:\n${plain(output).slice(-2500)}`)
 }
 
+let questioning = ''
+/** Have a second agent look for what is wrong with a plan. */
+async function question(j: Job, summary: string, plan: PlannedTask[]): Promise<void> {
+  if (questioning) return
+  const run = (questioning = crypto.randomUUID())
+  // A different agent sees different things.
+  const lead = jobCard()?.pane?.agentId
+  const agent = team().agents.find((a) => a.id !== lead) ?? team().agents[0]
+  note(`${agent.name} questions the plan`)
+  const prompt = [
+    'Another agent has planned the job below. Find what is wrong with the plan before anyone starts. Read the project where you need to.',
+    'Look for: parts of the goal that no task covers, wrong assumptions about the project, tasks in the wrong order or that change the same files, a simpler way, and risks nobody mentions.',
+    'List only what matters, most important first, each with what to do instead. At most 8 points. If the plan is good, say so in one sentence.',
+    `\nThe goal:\n${jobCard()?.text ?? ''}`,
+    `\nThe plan: ${summary}\n${plan.map((t) => `- ${t.id} ${t.title}${t.after.length ? ` (after ${t.after.join(', ')})` : ''}: ${short(t.details, 800)}`).join('\n')}`
+  ].join('\n')
+  const { ok, output } = await api.runReview(run, j.dir, agent.command, prompt).catch((e) => ({ ok: false, output: String(e) }))
+  if (questioning === run) questioning = ''
+  if (job()?.id !== j.id) return
+  const said = ok ? plain(output).trim().slice(-6000) : ''
+  change({ critique: said })
+  news(said ? `A second agent looked at your plan and says:\n${said}\n\nImprove the plan where it is right, and call propose_plan again.` : 'The second opinion on your plan didn\'t work out. Call propose_plan again as it is.')
+}
+
+/** Leave the lead alone until a time, or come back. */
+export function goAway(until?: number): void {
+  const j = job()
+  if (!j || j.away === until) return
+  change({ away: until })
+  if (get().night?.ended !== undefined || !get().night) void api.keepAwake(!!until).catch((e) => notify(String(e)))
+  const time = until && new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  note(until ? `You are away until ${time}` : 'You are back', 'you')
+  if (j.state === 'ready') return
+  news(until
+    ? `The user is away until ${time}. Decide alone, also about changes to the plan. When a question comes up, make a sensible choice and mention it in your summary. Only leave alone what can't be undone.`
+    : `The user is back. ${LEVELS[j.level]}`)
+}
+
 /** What each of the lead's tools does. Throws a string when the lead did something wrong. */
 const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> | string> = {
   get_job: describe,
@@ -324,6 +395,10 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
     if (tasks().length) throw 'The plan was already approved. Use change_plan.'
     const plan = readTasks(list, team())
     checkTasks(plan)
+    if (job()!.debate && job()!.critique === undefined) {
+      void question(job()!, String(summary ?? ''), plan)
+      return 'A second agent looks at the plan first. Stop here. You get a message with what it says.'
+    }
     // A better plan replaces one that is still waiting.
     change({ asks: job()!.asks.filter((a) => a.kind !== 'plan') })
     note(`Proposed a plan with ${plan.length} tasks`)
@@ -335,7 +410,7 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
     if (!tasks().length) throw 'There is no approved plan yet. Use propose_plan.'
     const wanted = readChange(rest, tasks(), team())
     const why = String(reason ?? '')
-    if (job()!.level === 'alone') {
+    if (levelOf(job()!) === 'alone') {
       applyChange(wanted)
       note(`Changed the plan: ${short(why, 200)}`, 'lead')
       return 'The plan is changed.'
@@ -362,7 +437,7 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
 
   async accept_task({ id, note: why }) {
     const text = String(why ?? '')
-    if (job()!.level !== 'steps') return accept(String(id), text)
+    if (levelOf(job()!) !== 'steps') return accept(String(id), text)
     const card = find(id)
     if (card.stage !== 'review') throw `${id} isn't finished: ${stateOf(card)}.`
     if (!job()!.asks.some((a) => a.kind === 'accept' && a.task === id)) ask({ kind: 'accept', text: text || cardTitle(card), task: card.task })
@@ -409,13 +484,13 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
     if (!String(question ?? '').trim()) throw 'The question is empty.'
     ask({ kind: 'question', text: String(question) })
     note(`Asked you: ${short(String(question), 200)}`)
-    return 'The user sees your question. You get the answer as a message.'
+    return job()!.away ? 'The user is away and sees your question later. Go on with what you can, and make a sensible choice where you need one.' : 'The user sees your question. You get the answer as a message.'
   },
 
   add_note: ({ text }) => addNote('The lead', text),
   read_notes: () => notesText(job()!),
 
-  finish_job({ summary, despite }) {
+  finish_job({ summary, despite, learned, tried }) {
     if (!String(summary ?? '').trim()) throw 'The summary is missing. Say what was done, how to try it, and anything left open.'
     const open = tasks().filter((c) => c.stage !== 'done')
     if (!tasks().length) throw 'Nothing was done yet. Use propose_plan.'
@@ -424,11 +499,17 @@ const TOOLS: Record<string, (args: Record<string, unknown>) => Promise<string> |
     if (combined === 'running') throw 'The checks are still running on the job\'s branch. Try again in a minute.'
     if (combined === 'failed' && !String(despite ?? '').trim()) throw 'The checks fail on the job\'s branch. Add a task that fixes the cause. Only if they failed before this job too, finish with "despite" saying so.'
     if (combined === 'failed') note(`Finished although the checks fail: ${short(String(despite), 300)}`, 'lead')
+    if (job()!.tryIt && !String(tried ?? '').trim()) throw 'The user wants the result tried before the job is finished. Have a task do that, then say in "tried" what was tried and what happened.'
+    if (String(learned ?? '').trim()) {
+      const key = projectKey(job()!.cwd)
+      useStore.setState((s) => ({ lessons: { ...s.lessons, [key]: withLessons(s.lessons[key] ?? '', String(learned)) } }))
+      note(`Learned about the project: ${short(String(learned), 400)}`)
+    }
     change({ state: 'ready' })
     note('Handed the result to you')
-    actions.patchCard(id, { said: String(summary) })
+    actions.patchCard(id, { said: tried ? `${summary}\n\nHow it was tried: ${tried}` : String(summary) })
     actions.moveCard(id, 'review')
-    alert({ kind: 'finished', title: 'The job is ready to review', body: cardTitle(jobCard()!), open: 'job' })
+    alert({ kind: job()!.away ? 'night' : 'finished', title: 'The job is ready to review', body: cardTitle(jobCard()!), open: 'job' })
     return 'The user reviews the job now. They may come back with comments.'
   }
 }
@@ -452,7 +533,8 @@ function report(j: Job): void {
     const name = `${card.task} "${cardTitle(card)}"`
     if (card.stage === 'review') {
       if (!isSettled(card.id) || card.check?.state === 'running') continue
-      found.push(`${name} has stopped.${card.check ? ` Checks ${card.check.state}.` : ''}${card.said ? ` Its agent says: ${short(card.said)}` : ''}\nCall review_task, then accept_task or message_task.`)
+      const twin = card.rival ? ` It is one of two attempts, with ${card.rival}. Accept the better one once both have finished.` : ''
+      found.push(`${name} has stopped.${twin}${card.check ? ` Checks ${card.check.state}.` : ''}${card.said ? ` Its agent says: ${short(card.said)}` : ''}\nCall review_task, then accept_task or message_task.`)
     } else {
       const activity = card.pane && get().activity[card.pane.id]
       // Only the user can deal with these, and they have been told.
@@ -501,6 +583,7 @@ async function step(j: Job): Promise<void> {
   const card = jobCard()
   // Merged or deleted, so there is nothing left to lead.
   if (!card || card.stage === 'done') return endJob()
+  if (j.away && Date.now() >= j.away) goAway()
   if (j.state === 'paused') return
   if (!card.pane || !paneOf(get(), card.pane.id)) return pauseJob('lead')
   if (Date.now() - counted >= COUNT_MS) await count()
@@ -533,7 +616,7 @@ async function step(j: Job): Promise<void> {
     }
   }
 
-  if (j.state !== 'working' || j.level === 'steps' || get().busy) return
+  if (j.state !== 'working' || levelOf(j) === 'steps' || get().busy) return
   if (tasks().filter((c) => c.stage === 'working' || c.check?.state === 'running').length >= j.atOnce) return
   const next = byPriority(tasks().filter((c) => c.stage === 'todo' && !missing(get().cards, c).length && !clashing(get().cards, c).length))[0]
   if (!next) return

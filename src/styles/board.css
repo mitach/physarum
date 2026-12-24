@@ -20,7 +20,7 @@
 .card-stage.review { --stage: #b48ee8; }
 .card-stage.done { --stage: var(--ok); }
 .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--raised); text-align: center; font-weight: 600; }
-.card { position: relative; margin-top: 6px; padding: 9px 9px 10px 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; transition: border-color var(--quick), translate var(--quick); }
+.card { position: relative; margin-top: 6px; padding: 9px 9px 10px 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; content-visibility: auto; contain-intrinsic-size: auto 96px; }
 .card::before { content: ''; position: absolute; inset: 9px auto 9px 4px; width: 3px; border-radius: 2px; background: var(--agent); }
 .card:hover { border-color: var(--line-strong); }
 .card:active { cursor: grabbing; }
@@ -28,8 +28,8 @@
 .card.done { background: none; }
 .card.done .card-title { color: var(--dim); }
 .card-head { display: flex; align-items: flex-start; gap: 4px; }
-.card-head .icon { margin: -3px -3px 0 0; opacity: 0.6; }
-.card:hover .card-head .icon, .card-head .icon:focus-visible { opacity: 1; }
+.card-head .icon { margin: -3px -3px 0 0; color: var(--dim); }
+.card:hover .card-head .icon, .card-head .icon:focus-visible { color: var(--text); }
 .card-title { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none !important; font-weight: 500; line-height: 1.4; text-align: left; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .card-title:hover { text-decoration: underline; text-underline-offset: 2px; }
 .card small { margin-top: 2px; }

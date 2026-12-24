@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkTasks, clashing, missing, readChange, readTasks } from '../src/jobplan.ts'
+import { checkTasks, clashing, missing, readChange, readTasks, withLessons } from '../src/jobplan.ts'
 import type { Card } from '../src/types.ts'
 
 const t = (id: string, ...after: string[]) => ({ id, title: id, details: '', after })
@@ -60,4 +60,16 @@ test('tasks that change the same files take turns', () => {
   assert.ok(holds(['src/a.ts'], ['./SRC\\a.ts']) && holds(['src/'], ['src/a.ts']) && holds(['src/a/b.ts'], ['src/a/*.ts']) && holds(['**/*'], ['x']))
   assert.ok(holds(['a'], ['a'], 'review'), 'finished work is not merged yet')
   assert.ok(!holds(['src/a.ts'], ['src/a.tsx']) && !holds(['a'], ['a'], 'done') && !holds(['a'], ['a'], 'todo') && !holds([], ['a']))
+})
+
+test('lessons add up without repeating, and the oldest go first', () => {
+  assert.equal(withLessons('- a', ' * b\n- a\n\nc '), '- a\n- b\n- c')
+  const full = withLessons('- first', Array.from({ length: 200 }, (_, i) => `lesson ${i} ${'x'.repeat(40)}`).join('\n'))
+  assert.ok(full.length <= 6000 && !full.includes('first') && full.includes('lesson 199'))
+})
+
+test('two attempts at one task run side by side', () => {
+  const pair = [card('T1', { rival: 'T1b', touches: ['a'], stage: 'working' }), card('T1b', { rival: 'T1', touches: ['a'] }), card('T2', { touches: ['a'] })]
+  assert.deepEqual(clashing(pair, pair[1]), [])
+  assert.deepEqual(clashing(pair, pair[2]), ['T1'])
 })

@@ -25,6 +25,8 @@ export const api = {
   },
   write: (id: string, data: string) => void invoke('pty_write', { id, data }),
   resize: (id: string, cols: number, rows: number) => void invoke('pty_resize', { id, cols, rows }),
+  /** Tell how much output has been drawn, so that more can follow. */
+  drawn: (id: string, bytes: number) => void invoke('pty_drawn', { id, bytes }),
   kill: (id: string) => void invoke('pty_kill', { id }),
   onAgentEvent: (cb: (id: string, event: AgentEvent) => void) =>
     void listen<[string, AgentEvent]>('agent:event', ({ payload }) => cb(...payload)),

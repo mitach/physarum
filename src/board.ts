@@ -58,7 +58,9 @@ export function tell(card: Card, text: string, restart = false): string | null {
   if (!card.pane) return 'It has no agent.'
   const pane = paneOf(s, card.pane.id)
   const session = pane && TerminalSession.forPane(pane.id)
-  if (session?.isStarting) return 'Its agent is still starting. Try again in a moment.'
+  // A pane of an open tab gets its terminal a moment after it appears.
+  const opening = pane && !session && s.workspaces.some((w) => w.panes[pane.id] && s.started[w.id])
+  if (opening || session?.isStarting) return 'Its agent is still starting. Try again in a moment.'
   if (session?.hasAgent && !restart) {
     if (s.activity[pane!.id] === 'needs-input') return 'Its agent is asking the user something that only they can answer.'
     const problem = obstacle(pane!.id)

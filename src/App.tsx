@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { Board, FullBoard } from './components/Board'
 import { Broadcast } from './components/Broadcast'
 import { ConfirmClose, Shortcuts } from './components/Dialogs'
@@ -26,10 +27,12 @@ import { activeWorkspace, useStore } from './store'
 import { TerminalSession } from './terminals'
 
 export function App() {
-  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu } = useStore()
+  const { ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu } = useStore(
+    useShallow(({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu }) => ({ ready, workspaces, activeId, started, dialog, broadcast, confirmClose, notice, busy, menu }))
+  )
   const board = useStore((s) => s.board)
   const fullBoard = useStore((s) => s.fullBoard)
-  const active = activeWorkspace(useStore())
+  const active = useStore(activeWorkspace)
   const focused = active?.focused
   const modal = dialog !== null || confirmClose !== null || fullBoard || menu !== null
   const typing = useStore((s) => s.renaming !== null || s.finding !== null)

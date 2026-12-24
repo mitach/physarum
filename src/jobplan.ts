@@ -33,6 +33,7 @@ export function readTasks(value: unknown, team: Team = { roles: [], agents: [] }
     if (agent) task.agent = agent
     if (/^[\w.:[\]-]{1,60}$/.test(model)) task.model = model
     if (files.length) task.files = files.slice(0, 40)
+    if (from.compete === true) task.compete = true
     if (!/^[\w-]{1,20}$/.test(task.id)) throw `"${task.id}" is not a usable id. Use something short such as T1.`
     if (!task.title) throw `${task.id} needs a title.`
     // Forgetting this would start a task before what it builds on is there.
@@ -89,7 +90,7 @@ const meet = (a: string, b: string) => !a || !b || a === b || a.startsWith(`${b}
 export function clashing(cards: Card[], card: Card): string[] {
   const mine = (card.touches ?? []).map(place)
   return cards
-    .filter((c) => c.job === card.job && c.id !== card.id && !c.lead && c.stage !== 'todo' && c.stage !== 'done')
+    .filter((c) => c.job === card.job && c.id !== card.id && !c.lead && c.task !== card.rival && c.stage !== 'todo' && c.stage !== 'done')
     .filter((c) => c.touches?.some((path) => mine.some((m) => meet(m, place(path)))))
     .map((c) => c.task!)
 }
@@ -124,4 +125,13 @@ export function readChange(value: Record<string, unknown>, cards: Card[], team?:
   // Nothing should wait for a task that is gone.
   checkTasks([...left, ...change, ...add].map((t) => ({ id: t.id, after: t.after.filter((id) => !drop.includes(id)) })))
   return { add, change, drop }
+}
+
+const MAX_LESSONS = 6000
+/** Add what a lead learned to what is known about a project, without repeating it. */
+export function withLessons(known: string, learned: string): string {
+  const lines = known.split('\n').filter(Boolean)
+  for (const line of learned.split('\n').map((l) => l.trim().replace(/^[-*]\s*/, '')).filter(Boolean)) if (!lines.includes(`- ${line}`)) lines.push(`- ${line}`)
+  while (lines.join('\n').length > MAX_LESSONS) lines.shift()
+  return lines.join('\n')
 }

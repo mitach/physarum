@@ -70,7 +70,8 @@ fn tools(access: Access) -> Vec<Value> {
                 "role": text("One of the roles you were told about, if one fits."),
                 "agent": text("The agent to use, when it shouldn't be the usual one."),
                 "model": text("The model to use, when its default isn't right."),
-                "files": ids("Files and folders it will change, from the project's root. Tasks that share some don't run at the same time.")
+                "files": ids("Files and folders it will change, from the project's root. Tasks that share some don't run at the same time."),
+                "compete": json!({ "type": "boolean", "description": "Have two agents do it, and keep the better result. Only if the user allowed it." })
             },
             "required": required
         })
@@ -102,7 +103,7 @@ fn tools(access: Access) -> Vec<Value> {
         tool("look_at_task", "See what a task's agent is doing: the end of its terminal and its changes so far.", json!({ "id": id() }), &["id"]),
         tool("stop_task", "Interrupt a task's agent, when it is going the wrong way. Follow up with message_task or change_plan.", json!({ "id": id() }), &["id"]),
         tool("ask_user", "Ask the user something that you can't decide yourself. Stop after this. You get the answer as a message.", json!({ "question": text("The question, with your suggestion.") }), &["question"]),
-        tool("finish_job", "Hand the job to the user for a final review, once every task is accepted and the goal is met.", json!({ "summary": text("What was done, how to try it, and anything left open."), "despite": text("Only when the checks fail for a reason older than this job: that reason.") }), &["summary"]),
+        tool("finish_job", "Hand the job to the user for a final review, once every task is accepted and the goal is met.", json!({ "summary": text("What was done, how to try it, and anything left open."), "despite": text("Only when the checks fail for a reason older than this job: that reason."), "learned": text("What would have saved you time in this project, for the next lead. A few short lines."), "tried": text("How the result was tried, and what happened.") }), &["summary"]),
     ];
     [own, note()].concat()
 }

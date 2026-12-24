@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { startCard } from '../board'
 import { cardTitle, duration, projectKey, shortCount } from '../cards'
 import { clashing, missing, tasksOf } from '../jobplan'
-import { decide, decisions, endJob, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
+import { decide, decisions, endJob, goAway, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
+import { nextTime } from '../nightly'
 import { checksFor, takesModel } from '../review'
 import { actions, activeWorkspace, folderName, knownProjects, notify, paneOf, useStore } from '../store'
 import type { Ask, Card, Job, JobLimits, PlannedTask } from '../types'
@@ -57,8 +58,9 @@ function Setup() {
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
   const [model, setModel] = useState('')
   const [worker, setWorker] = useState(agents[0]?.id ?? '')
-  const [limits, setLimits] = useState<JobLimits>({ level: 'key', atOnce: 3, mayCommit: true, mayEdit: false })
+  const [limits, setLimits] = useState<JobLimits>({ level: 'key', atOnce: 3, mayCommit: true, mayEdit: false, debate: false, compete: false, tryIt: false })
   const [error, setError] = useState('')
+  const lessons = useStore((s) => s.lessons[projectKey(cwd ?? '')] ?? '')
   const [done, setDone] = useState(() => useStore.getState().doneMeans[projectKey(cwd ?? '')] ?? '')
   const busy = useStore((s) => s.busy !== null)
   const set = (change: Partial<JobLimits>) => setLimits({ ...limits, ...change })
@@ -93,6 +95,18 @@ function Setup() {
         <textarea rows={2} value={done} placeholder="There are tests for it. It works in dark mode. The README is up to date." onChange={(e) => setDone(e.target.value)} />
       </label>
       <Roles />
+      <fieldset className="extras">
+        <legend>Take more care, for more tokens</legend>
+        <Extra name="Question the plan" about="A second agent looks for holes in it before you see it." on={!!limits.debate} onChange={(debate) => set({ debate })} />
+        <Extra name="Let agents compete" about="Two agents do an important task, and the lead keeps the better one." on={!!limits.compete} onChange={(compete) => set({ compete })} />
+        <Extra name="Try the result" about="An agent starts it and uses it like you would before the job ends." on={!!limits.tryIt} onChange={(tryIt) => set({ tryIt })} />
+      </fieldset>
+      {lessons && (
+        <details className="notes-top">
+          <summary>What earlier leads learned about this project</summary>
+          <textarea rows={6} aria-label="What earlier leads learned" value={lessons} onChange={(e) => useStore.setState((s) => ({ lessons: { ...s.lessons, [projectKey(cwd ?? '')]: e.target.value } }))} />
+        </details>
+      )}
       <label className="check inline">
         <input type="checkbox" checked={limits.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
         Let Claude's agents commit their own work without asking
@@ -114,6 +128,23 @@ function Setup() {
         }}>Start the lead</button>
       </div>
     </>
+  )
+}
+
+function Extra({ name, about, on, onChange }: { name: string; about: string; on: boolean; onChange: (on: boolean) => void }) {
+  return <label className={on ? 'on' : ''}><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /><span><strong>{name}</strong><small>{about}</small></span></label>
+}
+
+/** Hand the job over for a while. */
+function Away({ job }: { job: Job }) {
+  const [until, setUntil] = useState('07:00')
+  if (job.away) return <p className="away">You are away until {clock(job.away)}. The lead decides alone. <button onClick={() => goAway()}>I'm back</button></p>
+  return (
+    <form className="row away" onSubmit={(e) => { e.preventDefault(); goAway(nextTime(until, Date.now())) }}>
+      <label className="grow" htmlFor="away-until">Going away? The lead decides alone until</label>
+      <input id="away-until" type="time" required value={until} onChange={(e) => setUntil(e.target.value)} />
+      <button>Go on without me</button>
+    </form>
   )
 }
 
@@ -177,6 +208,7 @@ function Running({ job }: { job: Job }) {
           {job.notes.map((n, i) => <small className="note" key={i}><strong>{n.by}</strong> {n.text}</small>)}
         </details>
       )}
+      {job.state === 'working' && <Away job={job} />}
       <section className="night-group">
         <h2>Tell the lead something</h2>
         <form
@@ -257,18 +289,21 @@ export function Request({ ask }: { ask: Ask }) {
   const chosen = tasks.filter((t) => t.on && t.title.trim()).map(({ on: _, ...t }): PlannedTask => t)
   const edit = (i: number, change: Partial<(typeof tasks)[number]>) => setTasks(tasks.map((t, j) => (i === j ? { ...t, ...change } : t)))
   const { change } = ask
+  const critique = useStore((s) => s.job?.critique)
   const roles = useStore((s) => s.roles)
   const agents = useStore((s) => s.agents)
   return (
     <section className="request" aria-label={TITLES[ask.kind]}>
       <h2>{TITLES[ask.kind]}{ask.task && `: ${ask.task}`}</h2>
       <p>{ask.text}</p>
+      {ask.kind === 'plan' && critique && <details><summary>What the second agent said about the first version</summary><p>{critique}</p></details>}
       {tasks.map((t, i) => (
         <div className="planned" key={t.id}>
           <input type="checkbox" aria-label={`Include ${t.id}`} checked={t.on} onChange={() => edit(i, { on: !t.on })} />
           <div className="grow">
             <div className="row">
               <input className="grow" aria-label={`Title of ${t.id}`} value={t.title} onChange={(e) => edit(i, { title: e.target.value })} />
+              {t.compete && <small title="Two agents do this, and the lead keeps the better result">two attempts</small>}
               {(t.agent || t.model) && <small>{[agents.find((a) => a.id === t.agent)?.name, t.model].filter(Boolean).join(', ')}</small>}
               <select aria-label={`Role of ${t.id}`} value={t.role ?? ''} onChange={(e) => edit(i, { role: e.target.value || undefined })}>
                 <option value="">No role</option>
