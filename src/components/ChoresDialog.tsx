@@ -84,6 +84,11 @@ function Edit({ chore, onDone }: { chore: Chore; onDone: () => void }) {
         <input type="checkbox" disabled={!c.start} checked={c.start && c.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
         Let Claude commit its work there without asking
       </label>
+      <label className="check inline">
+        <input type="checkbox" disabled={!c.start} checked={c.start && !!c.mayEdit} onChange={(e) => set({ mayEdit: e.target.checked })} />
+        Let Claude edit files there without asking
+      </label>
+      {c.start && <p className="tip notes-top">It still asks before running most commands, and waits until you answer.</p>}
       <div className="buttons">
         {known && <button type="button" onClick={() => { save(useStore.getState().chores.filter((x) => x.id !== c.id)); onDone() }}>Delete</button>}
         <span className="grow" />

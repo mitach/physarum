@@ -280,6 +280,7 @@ export interface Chore {
   /** Start an agent when it is due, rather than only adding a task. */
   start: boolean
   mayCommit: boolean
+  mayEdit?: boolean
 }
 
 /** Text to start tasks from. */

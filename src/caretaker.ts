@@ -12,7 +12,7 @@ const TICK_MS = 5000
 const AT_ONCE = 2
 
 const NOTE =
-  `\n\nThis is a regular chore, and nobody may be watching. When something is unclear, make a careful choice and mention it at the end. Keep the changes small and easy to review. If nothing needs doing, change no files and begin your answer with "${NOTHING}".`
+  `\n\nThis is a regular chore, and nobody may be watching. When something is unclear, make a careful choice and mention it at the end. Keep the changes small and easy to review. Commands may have to be approved, and that can take until someone is back. So read and change files with your own tools instead of the shell, and run commands one at a time, without cd or chaining them. If nothing needs doing, change no files and begin your answer with "${NOTHING}".`
 
 const patch = (id: string, change: Partial<Chore>) => useStore.setState((s) => ({ chores: s.chores.map((c) => (c.id === id ? { ...c, ...change } : c)) }))
 const openCard = (chore: Chore) => get().cards.find((c) => c.chore === chore.id && c.stage !== 'done')
@@ -23,7 +23,7 @@ export async function runChore(chore: Chore): Promise<void> {
   const [id] = actions.addCards(chore.cwd, [chore.text], { chore: chore.id, agentId: chore.agentId, addedBy: 'the caretaker' })
   patch(chore.id, { last: Date.now() })
   if (!chore.start) return notify(`Time for a chore: ${chore.text.split('\n', 1)[0]}`)
-  const problem = await startCard(id, { quiet: true, isolate: true, note: NOTE, mayCommit: chore.mayCommit })
+  const problem = await startCard(id, { quiet: true, isolate: true, note: NOTE, mayCommit: chore.mayCommit, mayEdit: chore.mayEdit })
   if (problem) actions.noteOnCard(id, 'Could not be started', problem)
 }
 

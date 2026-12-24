@@ -124,6 +124,8 @@ interface StartOptions {
   quiet?: boolean
   /** Let Claude commit without asking. */
   mayCommit?: boolean
+  /** Let Claude edit files in its worktree without asking. */
+  mayEdit?: boolean
 }
 
 /** Open a new agent for a card, in its own worktree when that is turned on. Returns what went wrong, if anything. */

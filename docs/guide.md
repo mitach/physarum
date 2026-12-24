@@ -127,6 +127,9 @@ now and then. Pick how often and when. Physarum then adds it to the board, or st
 agent for it right away in its own worktree if you allow that. You review the result like
 any other task. A chore that finds nothing to do puts itself away.
 
+An agent that starts by itself still asks for permission as usual, and waits for you. For
+each chore you can let Claude edit files and commit in that worktree without asking.
+
 Physarum has to be open. A chore that came due while it was closed runs once when you open
 it. A chore isn't added again while its last one is still open.
 

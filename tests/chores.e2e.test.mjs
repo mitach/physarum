@@ -14,7 +14,7 @@ before(async () => {
   Object.assign(state, {
     board: true, recentDirs: [box.project], activeId: 'w',
     workspaces: [{ id: 'w', name: 'demo', cwd: box.project, panes: { s: { id: 's', agentId: 'shell', cwd: box.project } }, tree: { type: 'leaf', id: 's' }, focused: 's' }],
-    chores: [chore('a', 'commit new.txt'), chore('b', 'check everything'), chore('c', 'only remind me', { start: false }), chore('d', 'not today', { on: false }), chore('e', 'later', { next: Date.now() + 3600_000 })]
+    chores: [chore('a', 'commit new.txt', { mayEdit: true }), chore('b', 'check everything'), chore('c', 'only remind me', { start: false }), chore('d', 'not today', { on: false }), chore('e', 'later', { next: Date.now() + 3600_000 })]
   })
   state.agents[0].command = box.claude
   writeFileSync(join(box.data, 'state.json'), JSON.stringify(state))
@@ -36,6 +36,8 @@ test('chores that came due run once, each its own way', async () => {
   await column('To do').getByText('only remind me').waitFor({ timeout: 20000 })
   assert.equal(await page.locator('.card', { hasText: /not today|later/ }).count(), 0)
   assert.match(box.agents().find((a) => a.log.includes('commit new.txt')).log, /This is a regular chore/)
+  assert.match(box.agents().find((a) => a.log.includes('commit new.txt')).log, /Edit\(/)
+  assert.doesNotMatch(box.agents().find((a) => a.log.includes('check everything')).log, /Edit\(/, 'only where it was allowed')
 })
 
 test('one that found nothing to do puts itself away', async () => {
