@@ -56,6 +56,7 @@ export const COMMANDS: Command[] = [
   { id: 'night', group: 'Agents', title: 'Overnight: work through tasks while you are away', keys: 'Ctrl+Shift+KeyU', run: () => actions.open('night') },
   { id: 'board', group: 'Agents', title: 'Show or hide tasks', keys: 'Ctrl+Shift+KeyL', run: () => actions.toggleBoard() },
   { id: 'full-board', group: 'Agents', title: 'Tasks of all projects', keys: 'Ctrl+Shift+KeyJ', run: () => actions.showFullBoard(!useStore.getState().fullBoard) },
+  { id: 'inbox', group: 'Agents', title: 'Inbox: everything that waits for you', keys: 'Ctrl+Shift+KeyI', run: () => actions.open('inbox') },
   { id: 'team', group: 'Agents', title: 'Your team: roles for agents...', run: () => actions.open('team') },
   { id: 'templates', group: 'Agents', title: 'Task templates...', run: () => actions.open('templates') },
   { id: 'broadcast', group: 'Agents', title: 'Send a prompt to several panes', keys: 'Ctrl+Shift+KeyB', run: () => actions.toggleBroadcast() },
@@ -102,7 +103,7 @@ export const hint = (id: string) => {
 const ICONS: Record<string, IconName> = {
   launcher: 'add', 'add-isolated': 'branch', 'add-shell': 'terminal', 'split-right': 'splitRight', 'split-down': 'splitDown', zoom: 'maximize', tile: 'grid',
   restart: 'restart', find: 'search', 'close-pane': 'close', 'close-tab': 'close', 'rename-tab': 'edit', task: 'add', plan: 'spark', job: 'lead', night: 'night', board: 'tasks',
-  'full-board': 'grid', templates: 'template', team: 'team', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
+  'full-board': 'grid', templates: 'template', team: 'team', inbox: 'bell', broadcast: 'broadcast', worktrees: 'branch', attention: 'bell', settings: 'settings', shortcuts: 'keyboard'
 }
 export const iconFor = (id: string): IconName =>
   ICONS[id] ?? (id.startsWith('preset') ? 'template' : id.startsWith('add-shell') ? 'terminal' : /^(add|claude)-/.test(id) ? 'spark' : id.startsWith('font') ? 'eye' : 'arrow')

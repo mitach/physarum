@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { startCard } from '../board'
-import { cardTitle, duration, shortCount } from '../cards'
+import { cardTitle, duration, projectKey, shortCount } from '../cards'
 import { clashing, missing, tasksOf } from '../jobplan'
-import { decide, endJob, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
+import { decide, decisions, endJob, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
 import { checksFor, takesModel } from '../review'
-import { actions, activeWorkspace, folderName, knownProjects, paneOf, useStore } from '../store'
+import { actions, activeWorkspace, folderName, knownProjects, notify, paneOf, useStore } from '../store'
 import type { Ask, Card, Job, JobLimits, PlannedTask } from '../types'
 import { CheckState, RoleTag } from './CardParts'
 import { Confirm } from './Confirm'
+import { JobMap } from './JobMap'
 import { Modal } from './Modal'
 
 const close = () => useStore.setState({ dialog: null })
@@ -17,7 +18,7 @@ const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-dig
 export function JobDialog() {
   const job = useStore((s) => s.job)
   return (
-    <Modal title="Lead" className="medium">
+    <Modal title="Lead" className={job ? 'wide' : 'medium'} key={job ? 1 : 0}>
       {job ? <Running job={job} /> : <Setup />}
     </Modal>
   )
@@ -58,6 +59,7 @@ function Setup() {
   const [worker, setWorker] = useState(agents[0]?.id ?? '')
   const [limits, setLimits] = useState<JobLimits>({ level: 'key', atOnce: 3, mayCommit: true, mayEdit: false })
   const [error, setError] = useState('')
+  const [done, setDone] = useState(() => useStore.getState().doneMeans[projectKey(cwd ?? '')] ?? '')
   const busy = useStore((s) => s.busy !== null)
   const set = (change: Partial<JobLimits>) => setLimits({ ...limits, ...change })
   const names = agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)
@@ -87,6 +89,9 @@ function Setup() {
         </label>
         <Limits value={limits} onChange={set} />
       </div>
+      <label className="notes-top block"><span>Done means (optional)</span>
+        <textarea rows={2} value={done} placeholder="There are tests for it. It works in dark mode. The README is up to date." onChange={(e) => setDone(e.target.value)} />
+      </label>
       <Roles />
       <label className="check inline">
         <input type="checkbox" checked={limits.mayCommit} onChange={(e) => set({ mayCommit: e.target.checked })} />
@@ -103,7 +108,7 @@ function Setup() {
       {error && <p className="error" role="alert">{error}</p>}
       <div className="buttons">
         <button className="primary" disabled={!goal.trim() || !cwd || !agentId || busy} onClick={async () => {
-          const problem = await startJob({ ...limits, cwd, goal: goal.trim(), agentId, model: model.trim() || undefined, worker })
+          const problem = await startJob({ ...limits, done: done.trim() || undefined, cwd, goal: goal.trim(), agentId, model: model.trim() || undefined, worker })
           if (!problem) draft = ''
           setError(problem ?? '')
         }}>Start the lead</button>
@@ -136,12 +141,16 @@ function Running({ job }: { job: Job }) {
   const over = (job.why === 'time' && job.minutes === (limits.minutes ?? job.minutes)) || (job.why === 'tokens' && job.maxTokens === (limits.maxTokens ?? job.maxTokens))
   return (
     <>
-      <h1>{STATE[job.state]}</h1>
-      <p title={card?.text}>
-        {card && cardTitle(card)}
-        <br />
-        {tasks.length > 0 && `${done} of ${tasks.length} tasks accepted, `}{duration(job.time)}{job.minutes && ` of ${job.minutes} min`}{job.tokens > 0 && `, ${shortCount(job.tokens)}${job.maxTokens ? ` of ${shortCount(job.maxTokens)}` : ''} Claude tokens`}
-      </p>
+      <h1 title={card?.text}>{card ? cardTitle(card) : 'The job'}</h1>
+      <div className="job-head">
+        <span className="job-state">{STATE[job.state]}</span>
+        {tasks.length > 0 && <progress aria-label="Tasks accepted" max={tasks.length} value={done} />}
+        <span>
+          {tasks.length > 0 && `${done} of ${tasks.length} tasks accepted, `}{duration(job.time)}{job.minutes && ` of ${job.minutes} min`}{job.tokens > 0 && `, ${shortCount(job.tokens)}${job.maxTokens ? ` of ${shortCount(job.maxTokens)}` : ''} Claude tokens`}
+        </span>
+      </div>
+      {tasks.length > 0 && <JobMap job={job} tasks={tasks} />}
+      <div className="job-parts"><div>
       {job.state === 'paused' && (
         <section className="night-group">
           <p>{WHY[job.why ?? 'you']} {over && 'Raise the limit to go on.'}</p>
@@ -185,10 +194,7 @@ function Running({ job }: { job: Job }) {
         </form>
         {job.news.length > 0 && job.state !== 'paused' && <p className="tip">{job.news.length} {job.news.length === 1 ? 'message waits' : 'messages wait'} until the lead is free and you aren't typing in its terminal.</p>}
       </section>
-      <details className="night-group">
-        <summary>What happened</summary>
-        {job.log.toReversed().map((l, i) => <small key={i}>{clock(l.at)} {l.text}</small>)}
-      </details>
+      </div><Log job={job} /></div>
       <div className="buttons">
         <Confirm sure="End it and keep what was made" onConfirm={() => { endJob(); close() }}>End job...</Confirm>
         <span className="grow" />
@@ -197,6 +203,25 @@ function Running({ job }: { job: Job }) {
           : job.state !== 'ready' && <button onClick={() => pauseJob('you')}>Pause everything</button>}
       </div>
     </>
+  )
+}
+
+/** What happened, newest first. */
+function Log({ job }: { job: Job }) {
+  const [only, setOnly] = useState(false)
+  const list = job.log.filter((l) => !only || l.by).toReversed()
+  return (
+    <section className="night-group" aria-label="What happened">
+      <h2>
+        <span className="grow">What happened</span>
+        <button className="link" aria-pressed={only} onClick={() => setOnly(!only)}>{only ? 'Show all' : 'Only decisions'}</button>
+        {only && list.length > 0 && <button className="link" onClick={() => void navigator.clipboard.writeText(decisions(job)).then(() => notify('Copied the decisions.'))}>Copy</button>}
+      </h2>
+      <div className="job-log">
+        {list.map((l, i) => <div key={job.log.length - i} className={l.by ? 'decision' : ''}><time>{clock(l.at)}</time>{l.by === 'lead' && 'The lead: '}{l.text}</div>)}
+        {!list.length && <p className="tip">Nothing was decided yet.</p>}
+      </div>
+    </section>
   )
 }
 
@@ -226,7 +251,7 @@ function Task({ card, job }: { card: Card; job: Job }) {
 const TITLES: Record<Ask['kind'], string> = { plan: 'The plan', change: 'A change to the plan', accept: 'Merge into the job', question: 'A question' }
 
 /** Something the lead waits for. */
-function Request({ ask }: { ask: Ask }) {
+export function Request({ ask }: { ask: Ask }) {
   const [comment, setComment] = useState('')
   const [tasks, setTasks] = useState(() => (ask.tasks ?? []).map((t) => ({ ...t, on: true })))
   const chosen = tasks.filter((t) => t.on && t.title.trim()).map(({ on: _, ...t }): PlannedTask => t)
@@ -242,13 +267,13 @@ function Request({ ask }: { ask: Ask }) {
         <div className="planned" key={t.id}>
           <input type="checkbox" aria-label={`Include ${t.id}`} checked={t.on} onChange={() => edit(i, { on: !t.on })} />
           <div className="grow">
-            <input aria-label={`Title of ${t.id}`} value={t.title} onChange={(e) => edit(i, { title: e.target.value })} />
-            <div className="planned-who">
+            <div className="row">
+              <input className="grow" aria-label={`Title of ${t.id}`} value={t.title} onChange={(e) => edit(i, { title: e.target.value })} />
+              {(t.agent || t.model) && <small>{[agents.find((a) => a.id === t.agent)?.name, t.model].filter(Boolean).join(', ')}</small>}
               <select aria-label={`Role of ${t.id}`} value={t.role ?? ''} onChange={(e) => edit(i, { role: e.target.value || undefined })}>
                 <option value="">No role</option>
                 {roles.filter((r) => r.on || r.id === t.role).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
-              {(t.agent || t.model) && <small>{[agents.find((a) => a.id === t.agent)?.name, t.model].filter(Boolean).join(', ')}</small>}
             </div>
             <details>
               <summary>{t.id}{t.after.length > 0 && `, after ${t.after.join(', ')}`}</summary>

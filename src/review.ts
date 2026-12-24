@@ -2,6 +2,7 @@ import { alert } from './alerts'
 import { api } from './api'
 import { advance, ask } from './board'
 import { cardTitle, currentCard, projectKey, promptFor } from './cards'
+import { FAILED_NOTE, PASSED_NOTE } from './trouble'
 import { actions, agentFor, notify, paneOf, shortBranch, useStore } from './store'
 import type { Card } from './types'
 
@@ -34,7 +35,7 @@ export async function runChecks(cardId: string): Promise<void> {
   // The agent may have gone back to work, or a newer run taken over.
   if (cardById(cardId)?.check?.run !== run) return
   actions.patchCard(cardId, { check: { run, state: ok ? 'passed' : 'failed', output: plain(output) } })
-  actions.noteOnCard(cardId, ok ? 'Checks passed' : 'Checks failed')
+  actions.noteOnCard(cardId, ok ? PASSED_NOTE : FAILED_NOTE)
   if (!ok) alert({ kind: 'checks', title: 'Checks failed', body: cardTitle(card), open: card.pane?.id ?? '' })
   if (ok && card.pane) advance(card.pane.id)
 }

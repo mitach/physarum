@@ -9,13 +9,15 @@ export function Modal({ title, className = '', children }: { title: string; clas
   useEffect(() => {
     ref.current?.showModal()
     // showModal focuses the first control, and React's autoFocus runs too early to help.
-    ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    // Without anything to type in, the dialog itself has the focus rather than its close button.
+    ;(ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current)?.focus()
   }, [])
   return (
     <dialog
       ref={ref}
       className={`modal ${className}`}
       aria-label={title}
+      tabIndex={-1}
       onCancel={(e) => {
         e.preventDefault()
         close()

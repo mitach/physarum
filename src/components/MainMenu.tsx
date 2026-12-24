@@ -40,7 +40,7 @@ export function openMainMenu(e: MouseEvent): void {
       },
       {
         title: 'Tasks',
-        items: [item('task', 'add', 'New task'), item('plan', 'spark'), item('job', 'lead', 'Give a lead a job'), item('night', 'night', 'Work overnight'), item('team', 'team', 'Your team'), item('board', 'tasks', 'Show or hide the board'), item('full-board', 'grid')]
+        items: [item('task', 'add', 'New task'), item('plan', 'spark'), item('job', 'lead', 'Give a lead a job'), item('night', 'night', 'Work overnight'), item('inbox', 'bell', 'Inbox'), item('team', 'team', 'Your team'), item('board', 'tasks', 'Show or hide the board'), item('full-board', 'grid')]
       },
       {
         title: 'Tabs',

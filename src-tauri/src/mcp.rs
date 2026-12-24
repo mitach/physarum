@@ -99,8 +99,10 @@ fn tools(access: Access) -> Vec<Value> {
         tool("review_task", "See what a finished task changed, what its agent said and how the checks went.", json!({ "id": id() }), &["id"]),
         tool("accept_task", "Merge a finished task into the job's branch, which lets the tasks that depend on it start.", json!({ "id": id(), "note": text("What was done, in one line.") }), &["id"]),
         tool("message_task", "Send a message to the agent of a task that has stopped: an answer to its question, or what to fix. It then goes back to work.", json!({ "id": id(), "text": text("The message.") }), &["id", "text"]),
+        tool("look_at_task", "See what a task's agent is doing: the end of its terminal and its changes so far.", json!({ "id": id() }), &["id"]),
+        tool("stop_task", "Interrupt a task's agent, when it is going the wrong way. Follow up with message_task or change_plan.", json!({ "id": id() }), &["id"]),
         tool("ask_user", "Ask the user something that you can't decide yourself. Stop after this. You get the answer as a message.", json!({ "question": text("The question, with your suggestion.") }), &["question"]),
-        tool("finish_job", "Hand the job to the user for a final review, once every task is accepted and the goal is met.", json!({ "summary": text("What was done, how to try it, and anything left open.") }), &["summary"]),
+        tool("finish_job", "Hand the job to the user for a final review, once every task is accepted and the goal is met.", json!({ "summary": text("What was done, how to try it, and anything left open."), "despite": text("Only when the checks fail for a reason older than this job: that reason.") }), &["summary"]),
     ];
     [own, note()].concat()
 }

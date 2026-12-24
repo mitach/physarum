@@ -64,11 +64,11 @@ const jobCards = [
   step('T5', 'Test the whole flow in a browser', 'todo', ['T3', 'T4'])
 ]
 const job = {
-  id: 'job', cwd: project, dir: project, branch: 'physarum/job-1', worker: 'claude', state: 'paused', before: 'working', why: 'you', held: [], news: [], told: {},
+  id: 'job', cwd: project, dir: project, branch: 'physarum/job-1', worker: 'claude', state: 'paused', before: 'working', why: 'you', done: 'It has tests.', held: [], news: [], told: {},
   notes: [{ by: 'T1', text: 'Every table has a workspace_id now. Use the helper inWorkspace() for queries.' }], mail: [],
   level: 'key', atOnce: 3, mayCommit: true, mayEdit: true, time: 38 * min, tokens: 214000,
   asks: [{ id: 'a1', kind: 'question', text: 'Should someone who leaves a workspace keep access to files they created there?' }],
-  log: [[40, 'Started'], [38, 'Proposed a plan with 5 tasks'], [36, 'You approved a plan with 5 tasks'], [24, 'Accepted T1: Clean migration, and it can be undone'], [11, 'Accepted T2: Permissions are checked on every route'], [2, 'Asked you: Should someone who leaves...']].map(([ago, text]) => ({ at: now - ago * min, text }))
+  log: [[40, 'Started'], [38, 'Proposed a plan with 5 tasks'], [36, 'You approved a plan with 5 tasks'], [24, 'Accepted T1: Clean migration, and it can be undone'], [11, 'Accepted T2: Permissions are checked on every route'], [2, 'Asked you: Should someone who leaves...']].map(([ago, text]) => ({ at: now - ago * min, text, by: /^You/.test(text) ? 'you' : /^Accepted/.test(text) ? 'lead' : undefined }))
 }
 const planned = [
   ['T1', 'Add workspaces to the database', 'architect', [], 'opus'], ['T2', 'API for creating and joining workspaces', 'builder', ['T1']],
@@ -105,6 +105,7 @@ const shots = {
     await page.getByRole('button', { name: 'Edit the team' }).click()
   }],
   plan: [{ cards: [...cards, jobCards[0]], job: { ...job, state: 'planning', asks: [{ id: 'p', kind: 'plan', text: 'First the database and the API, then the screens. Invites can be built next to the switcher. A tester goes through it all at the end.', tasks: planned }] } }, (page) => page.keyboard.press('Control+Shift+KeyH')],
+  inbox: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyI')],
   job: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyH')]
 }
 const only = process.argv[4]?.split(',')

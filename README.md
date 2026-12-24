@@ -1,129 +1,127 @@
-# Physarum
+<p align="center">
+  <img src="docs/images/banner.png" alt="Physarum: many coding agents, one place to lead them" width="100%">
+</p>
 
-A small Windows app for running many AI coding agents side by side. Each tab is a
-project folder with up to 16 tiled terminals running Claude, Codex, a plain shell, or
-any command you add.
+<p align="center">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-f2c14e?style=flat-square&labelColor=141816">
+  <img alt="Built with Tauri and Rust" src="https://img.shields.io/badge/Tauri%202-Rust-e08a63?style=flat-square&labelColor=141816">
+  <img alt="Installer about 1.5 MB" src="https://img.shields.io/badge/installer-1.5%20MB-8ccf8e?style=flat-square&labelColor=141816">
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-86b6e8?style=flat-square&labelColor=141816">
+</p>
 
-It is named after *Physarum polycephalum*, a slime mold with no brain that explores
-many paths at once and settles on an efficient network between them.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#your-first-five-minutes">First five minutes</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#develop">Develop</a>
+</p>
+
+Physarum is a small, fast Windows app for working with many AI coding agents at once. Run
+Claude Code, Codex or any other command side by side, hand them tasks from a board, or give
+one of them a big job to lead. Every agent can work in its own copy of your project, so
+nothing reaches your branch until you merge it.
+
+![Four agents at work beside the task board](docs/images/main.png)
+
+## What it does
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/job.png" alt="A job shown as a network of tasks">
+      <h3>A lead for big jobs</h3>
+      Describe a goal. A lead agent plans it, hands out the parts to a team of architects, builders and testers, reviews their work and combines it on one branch. You approve the plan and merge the result.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/review.png" alt="Reviewing the changes of a finished task">
+      <h3>Review before you merge</h3>
+      See everything an agent changed, run your tests on it, ask a second agent for its opinion, or click a line and send the work back.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/board.png" alt="The task board of all projects">
+      <h3>A board that moves by itself</h3>
+      Cards follow what agents really do: working, waiting for you, ready to review. Queue tasks, compare agents on the same one, or let them work overnight.
+    </td>
+    <td valign="top">
+      <img src="docs/images/inbox.png" alt="The inbox with everything that waits for you">
+      <h3>One inbox for everything</h3>
+      Questions, permission requests, failed checks and finished work from all your projects in one list. Answer without hunting through terminals.
+    </td>
+  </tr>
+</table>
+
+And also: up to 16 terminals in a tab, saved layouts, conversations that resume after a
+restart, broadcasting a prompt to several agents, four themes, and a shortcut for
+[almost everything](docs/guide.md#shortcuts).
 
 ## Install
 
-Run `Physarum_<version>_x64-setup.exe` from the Releases page. It installs for your
-user account only. The installer isn't signed, so SmartScreen may warn you: choose
-"More info", then "Run anyway". Claude Code and Codex are installed separately.
+1. Get `Physarum_<version>_x64-setup.exe` from the [releases page](https://github.com/mitach/physarum/releases) and run it.
+2. The installer isn't signed yet, so Windows may warn you. Choose **More info**, then **Run anyway**.
+3. Install the agents you want to use, such as [Claude Code](https://code.claude.com/docs) or Codex. Physarum runs them with your own account and settings.
 
-## Shortcuts
+It installs for your user account only and needs no administrator rights. Worktrees, tasks
+in their own copy, and jobs need [git](https://git-scm.com).
 
-| Keys | Action |
-| --- | --- |
-| Ctrl+Shift+T | New tab: pick a folder, agents and number of tabs |
-| Ctrl+Shift+1, 2, 3, 4, 6, 8 | New tab with that many Claude sessions |
-| Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
-| Ctrl+Shift+D | Add Claude in its own worktree |
-| Ctrl+Shift+M | Review and merge worktrees |
-| Ctrl+Shift+E / O | Split right / down with a terminal |
-| Ctrl+Shift+Arrows | Move between panes |
-| Ctrl+Shift+Enter | Maximize or restore the pane |
-| Ctrl+Shift+G | Tile panes evenly |
-| Ctrl+Shift+R / W | Restart / close the pane |
-| Ctrl+Tab, Ctrl+1-9 | Switch tabs |
-| Ctrl+Shift+Q | Close the tab |
-| Ctrl+Shift+K | Write a new task |
-| Ctrl+Shift+H | Give a lead agent a big job |
-| Ctrl+Shift+U | Work through tasks overnight |
-| Ctrl+Shift+Y | Have an agent plan tasks |
-| Ctrl+Shift+L | Show or hide the task board |
-| Ctrl+Shift+J | Tasks of all projects, full screen |
-| Ctrl+Shift+B | Send one prompt to several panes |
-| Ctrl+Shift+N | Go to the next waiting agent |
-| Ctrl+Shift+P | Command palette |
+## Your first five minutes
 
-Drag a pane by its header to dock it beside another pane, or onto the middle of one
-to swap them. Drag tabs to reorder. Double-click a tab or pane name to rename it.
-Shortcuts are defined in `src/commands.ts`.
+1. **Open a project.** Pick a folder, choose two Claude panes, press Open.
+2. **Write a task** with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, and press Start on its card. A new agent opens in its own worktree and gets to work.
+3. **Review it.** When the card reaches Review, look through the changes and press Merge.
+4. **Think bigger.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> and give a lead a whole feature.
 
-## Worktrees
+Lost? <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> finds every command, pane and task. The
+[guide](docs/guide.md) explains each part.
 
-Turn on "Give each agent its own git worktree" when opening a tab, and every agent works
-in its own copy of the project, in `<project>.worktrees/` beside it, on a branch named
-`physarum/<agent>-<number>`. Copies start from your last commit, without uncommitted
-changes or ignored files such as `node_modules` and `.env`.
+## You stay in control
 
-Ctrl+Shift+M lists them: merge an agent's commits into your branch, reopen one, or
-discard it. A conflicting merge is undone, and "Ask to resolve" has the agent combine both
-sides in its own copy so you can merge again. Closing a pane removes its worktree only when
-there is nothing in it that your branch doesn't have.
+- **Nothing merges by itself** into your branch. Agents work on branches of their own, and conflicting merges are undone.
+- **Agents still ask** before doing what they normally ask about. Physarum never answers for you.
+- **Your settings stay yours.** Physarum doesn't change your Claude or Codex configuration.
+- **It stays on your PC.** No account and no telemetry. State is one file in `%APPDATA%\dev.physarum.desktop`. Your agents talk to their own services as always.
 
-## Tasks
+Several agents use several times the tokens of one. A job can have a limit on time and tokens.
 
-Ctrl+Shift+L shows the project's task board beside its terminals, and Ctrl+Shift+K adds a
-task from anywhere. Press Start to open a new agent for a task, or drag its card onto an
-agent that is already running. Cards then move by themselves: Working, Needs you, and
-Review, where you can merge the agent's worktree. Click a card to go to its terminal.
+## How it works
 
-Drop a card on a busy agent, or choose "After ..." when writing it, and that agent takes it
-once it has finished. If its checks fail, the queue waits until they pass. "Compare several
-agents" gives the same task to each of them, so you can keep the best result. "Plan" has an
-agent suggest the tasks for something big. Claude and Codex can also add tasks themselves,
-unless you turn that off in Settings. They only ever land in To do.
+```mermaid
+flowchart LR
+  UI["Interface<br/>React, xterm.js"] <-->|Tauri| Core["Core<br/>Rust"]
+  Core <-->|ConPTY| A["Agents and shells"]
+  A -->|"hooks: what it is doing"| L["Local listener<br/>127.0.0.1, a key per agent"]
+  A -->|"MCP: tasks, notes, plans"| L
+  L --> Core
+  Core -->|git| W["A worktree<br/>for each agent"]
+```
 
-"Lead" gives a big job to one agent, which splits it up, has other agents do the parts,
-answers their questions, reviews their work and combines it on a branch of its own. You
-approve the plan, choose how much it may decide, and merge the result. It can be paused at
-any time or after a set time or number of tokens. It can't edit files, and it can't answer
-an agent's permission questions for you.
-
-"Overnight" works through the tasks you pick until a time you set, each in its own worktree,
-and ends with a summary. It keeps the PC awake, gives an agent one try to fix failed checks,
-and waits out usage limits. It never merges, and never answers an agent's questions for you:
-that task waits while the others go on.
-
-A task can have its own agent and model, a priority, labels, and attached files: paste or
-drop them on the task. Search finds text and `#label`. Templates hold text you often start
-tasks from.
-
-"Review" on a finished task shows everything it changed. From there you can send it back with
-a comment, have a second agent look for problems without being able to change anything, or
-merge it. "Set up checks" picks a command, such as your tests, to run in the agent's folder
-whenever it finishes.
-
-Claude reports exactly what it is doing. For other agents Physarum goes by pauses in their
-output. Claude and Codex start with the task; any other agent opens first and gets it when
-you press "Send task".
-
-## Terminals
-
-Physarum finds PowerShell, PowerShell 7, Command Prompt and Git Bash on your PC. Pick the
-default in Settings (Ctrl+,), choose any mix when opening a tab, or add one from the
-command palette. For anything else, such as WSL, add its command as an agent in Settings.
+| Part | Where | What to know |
+| --- | --- | --- |
+| Layout | `src/layout.ts` | A split tree of pure functions. Rearranging panes never restarts a terminal. |
+| Terminals | `src/terminals.ts`, `src-tauri/src/ptys.rs` | Agents start directly. When you quit one, your default terminal takes over the pane. |
+| Status | `src-tauri/src/hooks.rs` | Claude reports through hooks, passed with `--settings`. Others count as finished when their output pauses. |
+| Agent tools | `src-tauri/src/mcp.rs` | What an agent may do here depends on its key: add tasks, work in a team, or lead. |
+| Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs a lead's plan, keeps clashing tasks apart, and carries messages. |
+| Worktrees | `src-tauri/src/worktree.rs` | Creates, compares, merges and removes each agent's copy. |
 
 ## Develop
 
-You need Node, Rust, and the Visual Studio C++ build tools with a Windows SDK.
+You need Node 24, Rust, and the Visual Studio C++ build tools with a Windows SDK.
 
-```
+```sh
 npm install
 npm run dev         # hot reload
 npm run build       # installer in src-tauri/target/release/bundle/nsis/
 npm run typecheck
-npm test            # layout and Rust unit tests
+npm test            # unit tests, TypeScript and Rust
 npm run test:e2e    # drives the real app with a fake agent, no tokens used
+npm run pictures    # takes the pictures on this page again
 ```
 
-## How it works
+## The name
 
-A Rust backend (Tauri) and a React interface using xterm.js, shown in the WebView2
-that ships with Windows.
-
-- **Layout** (`src/layout.ts`): a split tree of pure functions. Panes are rendered as a
-  flat list positioned from it, so rearranging never restarts a terminal.
-- **Processes** (`src-tauri/src/ptys.rs`, `command.rs`): agents start directly. When you
-  quit one, your default terminal takes over the pane. Commands using shell syntax run in
-  PowerShell from the start.
-- **Claude conversations** (`claude.rs`): each Claude pane has its own session id and
-  resumes it after a restart.
-- **Status** (`hooks.rs`): Claude reports through hooks to a token-protected listener on
-  127.0.0.1, passed with `--settings` so your own Claude settings are untouched. Other
-  agents count as finished when their output pauses.
-- **Saved state**: `%APPDATA%\dev.physarum.desktop\state.json`.
+*Physarum polycephalum* is a slime mold without a brain. It explores many paths at once,
+keeps the ones that work, and ends up with networks as efficient as ones people design. The
+start screen grows one, and the map of a job is drawn like one.

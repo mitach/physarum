@@ -1,4 +1,5 @@
 import { hint } from '../commands'
+import { matters } from '../inbox'
 import { actions, useStore, type Dialog } from '../store'
 import { Icon, type IconName } from './Icon'
 
@@ -8,8 +9,7 @@ export function Rail() {
   const full = useStore((s) => s.fullBoard)
   const broadcast = useStore((s) => s.broadcast)
   const dialog = useStore((s) => s.dialog)
-  const todo = useStore((s) => s.cards.filter((c) => c.stage === 'review' || c.stage === 'waiting').length)
-  const asks = useStore((s) => s.job?.asks.length ?? 0)
+  const waiting = useStore((s) => matters(s).length)
   const button = (name: string, icon: IconName, id: string, on: boolean, run: () => void, badge = 0, className = '') => (
     <button className={`${on ? 'on' : ''} ${className}`} aria-label={`${name}${hint(id)}`} aria-pressed={on} onClick={run}>
       <Icon name={icon} size={18} />
@@ -19,10 +19,11 @@ export function Rail() {
   const opens = (name: string, icon: IconName, id: NonNullable<Dialog>, badge = 0, className = '') => button(name, icon, id, dialog === id, () => actions.open(id), badge, className)
   return (
     <nav className="rail" aria-label="Main">
-      {button('Task board', 'tasks', 'board', board, actions.toggleBoard, todo)}
+      {opens('Inbox', 'bell', 'inbox', waiting)}
+      {button('Task board', 'tasks', 'board', board, actions.toggleBoard)}
       {button('All projects', 'grid', 'full-board', full, () => actions.showFullBoard(!full))}
       <hr />
-      {opens('Lead agent', 'lead', 'job', asks)}
+      {opens('Lead agent', 'lead', 'job')}
       {opens('Work overnight', 'night', 'night')}
       {opens('Plan with AI', 'spark', 'plan')}
       <hr />

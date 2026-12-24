@@ -10,12 +10,16 @@ export class Mold {
   private next: Float32Array
   trail: Float32Array
 
-  constructor(
-    readonly width: number,
-    readonly height: number,
-    readonly particles: number,
-    private random: () => number = Math.random
-  ) {
+  readonly width: number
+  readonly height: number
+  private particles: number
+  private random: () => number
+
+  constructor(width: number, height: number, particles: number, random: () => number = Math.random) {
+    this.width = width
+    this.height = height
+    this.particles = particles
+    this.random = random
     this.x = new Float32Array(particles)
     this.y = new Float32Array(particles)
     this.a = new Float32Array(particles)

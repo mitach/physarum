@@ -216,7 +216,14 @@ export interface Job extends JobLimits {
   told: Record<string, number>
   /** When panes that hit a usage limit try again. */
   rest?: Record<string, number>
-  log: { at: number; text: string }[]
+  /** `by` is set on decisions. */
+  log: { at: number; text: string; by?: 'you' | 'lead' }[]
+  /** What has to be true before anything counts as done. */
+  done?: string
+  /** How the checks went on the job's branch, after everything accepted so far. */
+  combined?: 'running' | 'passed' | 'failed'
+  /** Trouble that was already pointed out, by card. */
+  warned?: Record<string, string[]>
   /** Time and tokens used so far. */
   time: number
   tokens: number
@@ -300,6 +307,8 @@ export interface SavedState {
   checks: Record<string, string>
   templates: Template[]
   roles: Role[]
+  /** What has to be true before work counts as done, by project. */
+  doneMeans: Record<string, string>
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
   night: Night | null

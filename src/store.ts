@@ -10,7 +10,7 @@ import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } fr
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | null
 
 export const MAX_PANES = 16
 const MAX_LOG = 200
@@ -96,6 +96,7 @@ export const useStore = create<State>()(() => ({
   checks: {},
   templates: DEFAULT_TEMPLATES,
   roles: DEFAULT_ROLES,
+  doneMeans: {},
   agentTasks: true,
   night: null,
   job: null,
@@ -395,9 +396,10 @@ export const actions = {
       set({ busy: null })
     }
   },
-  noteOnJob(text: string): void {
+  /** `by` marks it as a decision someone made. */
+  noteOnJob(text: string, by?: 'you' | 'lead'): void {
     const { job } = get()
-    if (job) set({ job: { ...job, log: [...job.log, { at: Date.now(), text }].slice(-MAX_LOG) } })
+    if (job) set({ job: { ...job, log: [...job.log, { at: Date.now(), text, ...(by && { by }) }].slice(-MAX_LOG) } })
   },
   /** Pass something from the user on to the lead, which goes back to work if it had finished. */
   tellLead(text: string): void {
@@ -680,6 +682,7 @@ const snapshot = (s: State): SavedState => ({
   checks: s.checks,
   templates: s.templates,
   roles: s.roles,
+  doneMeans: s.doneMeans,
   agentTasks: s.agentTasks,
   night: s.night,
   job: s.job,

@@ -121,7 +121,8 @@ test('a paused job survives a restart and goes on', async () => {
 
 test('you merge the finished job', async () => {
   assert.match(await tool('finish_job'), /summary is missing/)
-  await tool('finish_job', { summary: 'Everything is there.' })
+  // The checks on the combined work may still be running.
+  await until('the lead to finish', async () => (await tool('finish_job', { summary: 'Everything is there.' })).includes('The user reviews'))
   await page.getByRole('button', { name: 'Job ready' }).click()
   await dialog().getByText('Everything is there.').waitFor()
   await dialog().getByText('Checks passed', { exact: true }).waitFor()

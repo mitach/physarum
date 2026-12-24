@@ -17,6 +17,7 @@ import { NightDialog } from './components/NightDialog'
 import { PlanDialog } from './components/PlanDialog'
 import { ReviewDialog } from './components/ReviewDialog'
 import { TaskDialog } from './components/TaskDialog'
+import { Inbox } from './components/Inbox'
 import { TeamDialog } from './components/TeamDialog'
 import { TemplatesDialog } from './components/TemplatesDialog'
 import { WorkspaceView } from './components/WorkspaceView'
@@ -115,6 +116,7 @@ export function App() {
       {dialog === 'plan' && <PlanDialog />}
       {dialog === 'templates' && <TemplatesDialog />}
       {dialog === 'team' && <TeamDialog />}
+      {dialog === 'inbox' && <Inbox />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}

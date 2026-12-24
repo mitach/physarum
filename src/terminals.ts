@@ -125,6 +125,13 @@ export class TerminalSession {
     else if (!data.startsWith('\x1b') || data.startsWith('\x1b[200~')) this.drafting = true
   }
 
+  /** The last lines on the screen, as plain text. */
+  tail(lines: number): string {
+    const buffer = this.term.buffer.active
+    const text = Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true) ?? '').join('\n').trimEnd()
+    return text.split('\n').slice(-lines).join('\n')
+  }
+
   /** Stop what the agent is doing, the way a person would. */
   interrupt(): void {
     if (this.hasAgent) api.write(this.ptyId, '\x1b')

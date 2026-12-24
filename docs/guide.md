@@ -1,0 +1,146 @@
+# Guide
+
+- [Tabs and panes](#tabs-and-panes)
+- [Terminals](#terminals)
+- [Worktrees](#worktrees)
+- [Tasks](#tasks)
+- [Checks and reviews](#checks-and-reviews)
+- [The lead](#the-lead)
+- [Your team](#your-team)
+- [Overnight](#overnight)
+- [The inbox](#the-inbox)
+- [Themes](#themes)
+- [Shortcuts](#shortcuts)
+
+## Tabs and panes
+
+A tab is a project folder with up to 16 terminals. Drag a pane by its header to dock it
+beside another one, or onto the middle of one to swap them. Drag tabs to reorder them.
+Right-click a tab, a pane or a task for everything you can do with it, and double-click a
+name to change it. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> finds text in a terminal.
+
+A mix of agents you often open can be saved as a preset when you open a tab. After a
+restart your tabs come back, and Claude continues its conversations.
+
+## Terminals
+
+Physarum finds PowerShell, PowerShell 7, Command Prompt and Git Bash on your PC. Pick the
+default in Settings (Ctrl+,), choose any mix when opening a tab, or add one from the
+command palette. For anything else, such as WSL, add its command as an agent in Settings.
+
+## Worktrees
+
+Turn on "Give each agent its own git worktree" when opening a tab, and every agent works
+in its own copy of the project, in `<project>.worktrees/` beside it, on a branch named
+`physarum/<agent>-<number>`. Copies start from your last commit, without uncommitted
+changes or ignored files such as `node_modules` and `.env`.
+
+Ctrl+Shift+M lists them: merge an agent's commits into your branch, reopen one, or
+discard it. A conflicting merge is undone, and "Ask to resolve" has the agent combine both
+sides in its own copy so you can merge again. Closing a pane removes its worktree only when
+there is nothing in it that your branch doesn't have.
+
+## Tasks
+
+The board beside your terminals holds the project's tasks. Press **Start** to open a new
+agent for a task, or drag its card onto an agent that is already running. Cards then move
+by themselves: Working, Needs you, and Review.
+
+- **Queue.** Drop a card on a busy agent, or choose "After ..." when writing it, and that
+  agent takes it once it has finished. If its checks fail, the queue waits until they pass.
+- **Compare.** "Compare several agents" gives the same task to each of them, so you can
+  keep the best result.
+- **Plan.** An agent suggests the tasks for something big, and you pick which to keep.
+- **Details.** A task can have its own agent, model, role, priority, labels and attached
+  files. Paste or drop files on it. Search finds text and `#label`.
+- **Templates** hold text you often start tasks from.
+- **From agents.** Claude and Codex can add tasks they come across, unless you turn that
+  off in Settings. They only ever land in To do.
+
+Claude reports exactly what it is doing. For other agents Physarum goes by pauses in their
+output. Claude and Codex start with the task. Any other agent opens first and gets it when
+you press "Send task".
+
+## Checks and reviews
+
+"Set up checks" picks a command, such as your tests, that runs in the agent's folder
+whenever it finishes. **Review** on a finished task shows everything it changed. From there
+you can send it back with a comment, have a second agent look for problems without being
+able to change anything, or merge it.
+
+## The lead
+
+A lead takes a big job. It splits it up, has other agents do the parts, answers their
+questions, reviews their work and combines it on a branch of its own. You approve the plan
+first, choose how much the lead may decide, and merge the result yourself.
+
+- **The map** shows the job as a network that grows from the lead, through the tasks, into
+  the branch. Click a task to go to its agent.
+- **Done means** is what has to be true before work counts. Agents work towards it, and the
+  lead checks it. A job also can't finish while your checks fail on its branch, unless the
+  lead explains that they failed before.
+- **No clashes.** The lead says which files a task will change. Tasks that share some never
+  run at the same time.
+- **Trouble.** When a task runs for long, keeps failing its checks or keeps being sent back,
+  the lead is told to look into it. It can look at an agent's terminal and stop it.
+- **Decisions** are kept with their time and reason, and stay on the job's card afterwards.
+- **Limits.** Pause it at any time, or have it pause after a set time or number of tokens.
+
+A lead can't edit files, and it can't answer an agent's permission questions for you.
+
+## Your team
+
+Agents on a job can take on a role: architect, builder, tester, reviewer, documentation
+writer, designer or marketing specialist. A role is a short text its agent gets, and
+optionally an agent and a model. Change them, turn some off, or add your own under
+**Your team**. Any task on the board can have one too.
+
+Agents on the same job share notes, such as a decision or a trap they found, and can write
+to each other. A message arrives once the other agent is free.
+
+## Overnight
+
+"Overnight" works through the tasks you pick until a time you set, each in its own
+worktree, and ends with a summary. It keeps the PC awake, gives an agent one try to fix
+failed checks, and waits out usage limits. It never merges, and never answers an agent's
+questions for you: that task waits while the others go on.
+
+## The inbox
+
+Everything that waits for you, in every project: questions from the lead, agents that ask
+for permission, failed checks and finished work. Answer the lead right there, or peek at
+an agent's terminal before you go to it.
+
+## Themes
+
+Four themes (Forest floor, Midnight, Agar and Contrast) and five accents, under Settings.
+They change terminals too.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Shift+T | New tab: pick a folder, agents and number of tabs |
+| Ctrl+Shift+1, 2, 3, 4, 6, 8 | New tab with that many Claude sessions |
+| Ctrl+Shift+A / X / S | Add a Claude / Codex / terminal pane |
+| Ctrl+Shift+D | Add Claude in its own worktree |
+| Ctrl+Shift+M | Review and merge worktrees |
+| Ctrl+Shift+E / O | Split right / down with a terminal |
+| Ctrl+Shift+Arrows | Move between panes |
+| Ctrl+Shift+Enter | Maximize or restore the pane |
+| Ctrl+Shift+G | Tile panes evenly |
+| Ctrl+Shift+R / W | Restart / close the pane |
+| Ctrl+Tab, Ctrl+1-9 | Switch tabs |
+| Ctrl+Shift+Q | Close the tab |
+| Ctrl+Shift+F | Find in the terminal |
+| Ctrl+Shift+K | Write a new task |
+| Ctrl+Shift+H | Give a lead agent a big job |
+| Ctrl+Shift+U | Work through tasks overnight |
+| Ctrl+Shift+Y | Have an agent plan tasks |
+| Ctrl+Shift+L | Show or hide the task board |
+| Ctrl+Shift+J | Tasks of all projects, full screen |
+| Ctrl+Shift+B | Send one prompt to several panes |
+| Ctrl+Shift+N | Go to the next waiting agent |
+| Ctrl+Shift+P | Command palette |
+| Ctrl+Shift+I | Everything that waits for you |
+| Ctrl+, | Settings |
