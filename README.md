@@ -53,6 +53,18 @@ nothing reaches your branch until you merge it.
   </tr>
   <tr>
     <td valign="top">
+      <img src="docs/images/phone.png" alt="Answering agents from a phone, in Telegram">
+      <h3>Your agents, on your phone</h3>
+      Hear in Telegram when an agent needs you. If you allow it, answer from there too: approve a command, pick an answer, or write the next instruction. <a href="docs/guide.md#your-phone">Set it up</a>
+    </td>
+    <td valign="top">
+      <img src="docs/images/browser.png" alt="A web app open beside the agent that builds it">
+      <h3>See what they build</h3>
+      Open your web app in a pane beside the agent that works on it, also as wide as a phone. Servers in your terminals are found by themselves.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
       <img src="docs/images/chores.png" alt="Chores that come back every week or month">
       <h3>Chores that do themselves</h3>
       Update packages every Monday, look for bugs every morning. Physarum starts an agent when it is time, and you review what it did.
@@ -65,9 +77,26 @@ nothing reaches your branch until you merge it.
   </tr>
 </table>
 
-And also: a [browser pane](docs/guide.md#the-browser) for the app your agents build, [your phone](docs/guide.md#your-phone) to hear from them and answer, a [report](docs/guide.md#the-report) on what got done in every project, up to 16 terminals in a tab, saved layouts, conversations that resume after a
-restart, broadcasting a prompt to several agents, four themes, and a shortcut for
-[almost everything](docs/guide.md#shortcuts).
+### And also
+
+**Terminals and tabs**
+- Up to 16 terminals in a tab: drag them into place, maximize one, or tile them evenly.
+- Any agent or command, with PowerShell, Command Prompt and Git Bash found by themselves.
+- Tabs and layouts come back after a restart, and Claude continues its conversations. Save a mix you often open as a preset.
+- [Undo](docs/guide.md#tabs-and-panes) a closed pane, a closed tab or a deleted task.
+- Send one prompt to several agents at once, or find text in a terminal.
+
+**Work without watching**
+- [Overnight](docs/guide.md#overnight), agents go through the tasks you pick, wait out usage limits and leave you a summary.
+- Closing Physarum while agents work asks first, and can [wait until they finish](docs/guide.md#tabs-and-panes).
+- Your [checks](docs/guide.md#checks-and-reviews), such as tests, run whenever an agent finishes. A second agent can review the result.
+- Queue a task for when a busy agent is free, or have an agent [plan the tasks](docs/guide.md#tasks) for something big.
+
+**Keep the overview**
+- A [report](docs/guide.md#the-report) on what got done in every project in the last days.
+- [Worktrees](docs/guide.md#worktrees): merge, reopen or discard each agent's copy. If a merge conflicts, an agent can resolve it.
+- A [team](docs/guide.md#your-team) with roles you can change, from architect to marketing specialist.
+- Four [themes](docs/guide.md#themes), five accents, and a shortcut for [almost everything](docs/guide.md#shortcuts).
 
 ## Install
 
@@ -84,6 +113,7 @@ in their own copy, and jobs need [git](https://git-scm.com).
 2. **Write a task** with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, and press Start on its card. A new agent opens in its own worktree and gets to work.
 3. **Review it.** When the card reaches Review, look through the changes and press Merge.
 4. **Think bigger.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> and give a lead a whole feature.
+5. **Walk away.** Connect your phone in Settings, under Notifications, and hear when someone needs you.
 
 Lost? <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> finds every command, pane and task. The
 [guide](docs/guide.md) explains each part.
@@ -132,7 +162,7 @@ npm run build       # installer in src-tauri/target/release/bundle/nsis/
 npm run typecheck
 npm test            # unit tests, TypeScript and Rust
 npm run test:e2e    # drives the real app with a fake agent, no tokens used
-npm run pictures    # takes the pictures on this page again
+npm run pictures    # takes the pictures on this page again, except the banner
 ```
 
 ## The name

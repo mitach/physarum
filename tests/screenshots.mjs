@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createServer } from 'node:http'
+import { chromium } from 'playwright-core'
+import { chat, webApp } from './demo-pages.mjs'
 import { start } from './harness.mjs'
 
 const out = resolve(process.argv[2] ?? 'assets/screenshots')
@@ -119,6 +122,9 @@ const seed = (more) => {
     workspaces: [{ id: 'w1', name: 'acme-web', cwd: project, panes, tree: layout, focused: 'p1' }, { id: 'w2', name: 'docs', cwd: project, panes: { q1: pane('q1', 'claude') }, tree: leaf('q1'), focused: 'q1' }], activeId: 'w1', ...more
   }))
 }
+const server = createServer((_, r) => r.setHeader('content-type', 'text/html; charset=utf-8').end(webApp))
+await new Promise((done) => server.once('error', () => server.listen(0, '127.0.0.1')).once('listening', done).listen(4173, '127.0.0.1'))
+const site = `http://localhost:${server.address().port}/`
 const shots = {
   welcome: [{ workspaces: [], activeId: null, cards: [] }, async () => {}],
   main: [{}, async () => {}],
@@ -161,13 +167,14 @@ const shots = {
     await page.getByRole('button', { name: '30 days' }).click()
     await page.locator('.plot > button').nth(21).hover()
   }],
+  browser: [{ workspaces: [{ id: 'w1', name: 'acme-web', cwd: project, panes: { p1: panes.p1, b1: pane('b1', 'browser', { url: site }) }, tree: split('row', [leaf('p1'), leaf('b1')], [0.5, 0.5]), focused: 'p1' }], board: false }, async () => {}, true],
   job: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyH')]
 }
 const only = process.argv[4]?.split(',')
 let app
 try {
   let seeded
-  for (const [name, [state, act]] of Object.entries(shots)) {
+  for (const [name, [state, act, whole]] of Object.entries(shots)) {
     if (only && !only.includes(name)) continue
     const key = JSON.stringify(state)
     if (key !== seeded || !app) {
@@ -184,15 +191,25 @@ try {
     if (height) await page.setViewportSize({ width, height })
     await act(page)
     await page.waitForTimeout(450)
-    await page.screenshot({ path: join(out, `${name}.png`) })
+    if (whole) execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(import.meta.dirname, 'window.ps1'), '-ProcId', app.pid, '-Out', join(out, `${name}.png`)])
+    else await page.screenshot({ path: join(out, `${name}.png`) })
     for (let i = 0; i < 3 && (await page.locator('dialog, .board.full, .menu').count()); i++) await page.keyboard.press('Escape')
     await page.waitForTimeout(150)
+  }
+  if (!only || only.includes('phone')) {
+    const edge = await chromium.launch({ channel: 'msedge' })
+    const page = await edge.newPage({ viewport: { width: 1500, height: 920 } })
+    await page.setContent(chat)
+    await page.screenshot({ path: join(out, 'phone.png') })
+    await edge.close()
   }
 } catch (e) {
   console.error(e)
   process.exitCode = 1
 } finally {
   await app?.app.close().catch(() => {})
+  server.closeAllConnections()
+  server.close()
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   } catch (e) {
