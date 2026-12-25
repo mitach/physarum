@@ -19,7 +19,8 @@ test('everything a question would do is shown', () => {
 })
 
 test('what cannot be shown whole cannot be allowed', () => {
-  assert.deepEqual(labels(q('Bash', { command: 'ls' })), ['Allow once', 'Deny', 'Show screen'])
+  assert.deepEqual(labels(q('Bash', { command: 'ls' })), ['Allow once', 'Deny', 'Allow, then auto mode', 'Show screen'])
+  assert.deepEqual(labels(q('ExitPlanMode', { plan: 'a' })), ['Allow once', 'Deny', 'Show screen'])
   assert.deepEqual(labels(q('Write', { file_path: 'a', content: 'x'.repeat(4000) })), ['Deny', 'Show screen'])
   assert.deepEqual(labels(q('AskUserQuestion', { questions: [{ question: 'a', options: [{ label: 'b' }] }, { question: 'c', options: [] }] })), ['Show screen'])
   for (const [, data] of buttonsFor(q('Bash', { command: 'x' }), '0123456789abc').flat()) assert.ok(data.length <= 64)

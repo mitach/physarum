@@ -4,7 +4,7 @@ import { remark } from './board'
 import { cardTitle, currentCard } from './cards'
 import { matters } from './inbox'
 import { decide, tellLead } from './lead'
-import { answerWith, buttonsFor, choiceOf, describe, plain, whenToTell } from './phonetext'
+import { answerWith, AUTO, buttonsFor, canGoAuto, choiceOf, describe, HELP, plain, whenToTell } from './phonetext'
 import { actions, agentFor, paneName, paneOf, useStore } from './store'
 import { TerminalSession } from './terminals'
 import type { Ask, Buttons, Question, Said } from './types'
@@ -163,6 +163,7 @@ async function pressed(topic: Topic, act: string): Promise<void> {
     const { whole } = describe(question)
     if (act === 'deny') return answer(topic, { behavior: 'deny', message: 'The user denied this from their phone. Ask what they want instead, or find another way.' }, 'You denied it.', 'Denied from the phone')
     if (act === 'allow' && whole && !choiceOf(question)) return answer(topic, { behavior: 'allow' }, 'You allowed it once.', 'Allowed from the phone')
+    if (act === 'auto' && whole && canGoAuto(question)) return answer(topic, AUTO, 'You allowed it, and switched it to auto mode.', 'Allowed and switched to auto mode from the phone')
     const option = act.startsWith('pick') ? choiceOf(question)?.options[Number(act.slice(4))] : undefined
     if (option !== undefined) return answer(topic, answerWith(question, option), `You chose: ${option}`, 'Answered from the phone')
   }
@@ -225,10 +226,11 @@ function heard({ text, button, about }: Said): Promise<void> | void {
   }
   if (!text) return
   if (/^\/?status$/i.test(text)) return status()
-  if (text.startsWith('/')) return say('Send /status to see your agents and write to one. Reply to a message from an agent to answer it.')
+  if (/^\/?(help|start)$/i.test(text)) return say(HELP)
+  if (text.startsWith('/')) return say(`There is no such command.\n\n${HELP}`)
   const topic = about === null ? undefined : topics.find((t) => t.message === about)
   if (topic) return wrote(topic, text)
-  say(about === null ? 'Reply to a message from an agent, so that it is clear who you mean. Or send /status and pick one.' : 'That message is from before Physarum was last started. Send /status to pick an agent.')
+  say(about === null ? 'Reply to a message from an agent, so that it is clear who you mean. Or send /status and pick one. /help lists everything.' : 'That message is from before Physarum was last started. Send /status to pick an agent.')
 }
 
 /** Turn answering from the phone on or off, together with everything that needs it. */

@@ -175,11 +175,13 @@ uses this PC. During a night run or while a lead works alone, only the summary m
 
 **Let me answer from the phone** is off until you turn it on. Then you can:
 
-- allow or deny what Claude asks, once, or choose one of its answers. The question is open in
+- allow or deny what Claude asks, or choose one of its answers. **Allow, then auto mode** also
+  lets Claude decide by itself what is safe until its session ends. The question is open in
   the terminal too, and the first answer counts. Something too long to show in full can only
   be denied from the phone.
 - approve or decline what a lead asks, or write to it.
-- reply to a message to write to its agent, or send `/status` to see all agents and pick one.
+- reply to a message to write to its agent, or send `/status` to see all agents and pick one. `/help`
+  lists everything the bot understands.
 
 Messages then show what agents ask for, such as commands. They pass through Telegram, which can
 read them, and anyone who can open your Telegram can answer for you. Codex's questions can't be

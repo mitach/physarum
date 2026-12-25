@@ -84,7 +84,7 @@ test('a command can be allowed or denied from the phone, once', async () => {
   await type('ask ["Bash",{"command":"echo one\u202e"}]')
   const m = await message('echo one')
   assert.ok(m.text.includes('\\u{202e}'), 'hidden characters show')
-  assert.deepEqual(labels(m), ['Allow once', 'Deny', 'Show screen'])
+  assert.deepEqual(labels(m), ['Allow once', 'Deny', 'Allow, then auto mode', 'Show screen'])
   // Someone else who got hold of the button.
   phone.press(m, 'Allow once', 66)
   phone.write('yes', { about: m.id })
@@ -134,6 +134,23 @@ test('a choice is made with a button or in your own words', async () => {
   phone.write('Green, like moss', { about: m.id })
   await until('the answer', () => answersTo().length === 7)
   assert.ok(answersTo()[6].includes('Green, like moss'))
+})
+
+test('Claude can be switched to auto mode, and help lists what there is', async () => {
+  const before = answersTo().length
+  await type('ask ["Bash",{"command":"echo auto"}]')
+  const m = await message('echo auto')
+  phone.press(m, 'Allow, then auto mode')
+  await until('it to go on', () => answersTo().length === before + 1)
+  const { decision } = JSON.parse(answersTo().at(-1).slice(7)).hookSpecificOutput
+  assert.deepEqual(decision, { behavior: 'allow', updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] })
+  await until('the message to say so', () => m.text.includes('switched it to auto mode'))
+  phone.write('/help')
+  const help = await message('/status  See')
+  for (const command of phone.commands) assert.ok(help.text.includes(`/${command} `))
+  assert.deepEqual(phone.commands, ['status', 'help'])
+  phone.write('/dance')
+  await message('There is no such command.')
 })
 
 test('agents can be written to, and strangers are ignored', async () => {

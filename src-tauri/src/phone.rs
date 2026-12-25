@@ -152,6 +152,14 @@ impl Phone {
             pause = 2;
             let list = updates.as_array().map(Vec::as_slice).unwrap_or_default();
             let first = offset.is_none();
+            if first && self.inner.lock().unwrap().pairing.is_none() {
+                // Telegram lists these when someone types a slash.
+                let commands = json!([
+                    { "command": "status", "description": "See your agents and write to one" },
+                    { "command": "help", "description": "Everything you can do here" }
+                ]);
+                let _ = self.call(&token, "setMyCommands", &json!({ "commands": commands }));
+            }
             let next = list.iter().filter_map(|u| u["update_id"].as_i64()).max().map(|id| id + 1);
             offset = next.or(offset).or(Some(0));
             for update in list {

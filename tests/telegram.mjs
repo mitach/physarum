@@ -7,6 +7,7 @@ export async function telegram() {
   let updates = []
   let next = 1000
   const answered = []
+  const commands = []
   let polls = []
   let id = 0
   const take = (offset) => (offset < 0 ? updates.slice(offset) : updates.filter((u) => u.update_id >= offset))
@@ -30,6 +31,7 @@ export async function telegram() {
       }
       if (method === 'sendMessage') { sent.push({ id: ++id, ...args }); return reply({ message_id: id }) }
       if (method === 'editMessageText') { Object.assign(sent.find((m) => m.id === args.message_id), args, { edited: true }); return reply({ message_id: args.message_id }) }
+      if (method === 'setMyCommands') { commands.splice(0, commands.length, ...args.commands.map((c) => c.command)); return reply(true) }
       if (method === 'answerCallbackQuery') { answered.push(args.callback_query_id); return reply(true) }
       reply('Not found', 404)
     })
@@ -38,7 +40,7 @@ export async function telegram() {
   const push = (update) => { updates.push({ update_id: next++, ...update }); flush() }
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    sent, answered,
+    sent, answered, commands,
     write: (text, { from = 77, about, type = 'private' } = {}) => push({ message: { message_id: ++id, date: 1, chat: { id: type === 'private' ? from : -5, type }, from: { id: from, first_name: 'Ana' }, text, ...(about && { reply_to_message: { message_id: about } }) } }),
     press(message, label, from = 77) {
       const button = message.reply_markup.inline_keyboard.flat().find((b) => b.text === label)

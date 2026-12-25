@@ -48,8 +48,27 @@ export function buttonsFor(q: Question, key: string): Buttons {
   const more: Buttons[number] = [['Show screen', `${key}:screen`]]
   if (choice && whole) return [...choice.options.map((o, i): Buttons[number] => [[plain(o).slice(0, 60), `${key}:pick${i}`]]), more]
   if (q.tool === 'AskUserQuestion') return [more]
-  return [whole ? [['Allow once', `${key}:allow`], ['Deny', `${key}:deny`]] : [['Deny', `${key}:deny`]], more]
+  if (!whole) return [[['Deny', `${key}:deny`]], more]
+  const once: Buttons[number] = [['Allow once', `${key}:allow`], ['Deny', `${key}:deny`]]
+  return canGoAuto(q) ? [once, [['Allow, then auto mode', `${key}:auto`]], more] : [once, more]
 }
+
+/** Whether to offer auto mode with it. A plan has choices of its own for that in the terminal. */
+export const canGoAuto = (q: Question): boolean => q.tool !== 'ExitPlanMode' && q.tool !== 'AskUserQuestion'
+
+/** Allows it, and lets Claude decide by itself what is safe for the rest of its session. */
+export const AUTO = { behavior: 'allow', updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] }
+
+export const HELP = `/status  See what every agent is doing, and pick one to write to it
+/help  This list
+
+Under a question:
+Allow once  Only this one
+Allow, then auto mode  This one, and from then on Claude decides by itself what is safe, until its session ends
+Deny  Claude looks for another way
+Show screen  The last lines of its terminal
+
+Reply to a message from an agent to write to it. Reply to a question that has a list of answers to give your own.`
 
 /** How Claude is told what someone chose or wrote. */
 export const answerWith = (q: Question, answer: string): object => ({
