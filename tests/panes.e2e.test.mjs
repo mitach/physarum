@@ -39,6 +39,28 @@ test('shortcuts open, add, close and move between panes and tabs', async () => {
   assert.equal(await panes(page).count(), 4)
 })
 
+test('terminals out of view keep their size and draw nothing', async () => {
+  // It prints for five seconds, and its tab is left meanwhile.
+  await page.keyboard.type('work')
+  await page.keyboard.press('Enter')
+  await until('it to begin', () => box.agents().some((a) => a.log.includes('got:work')))
+  await page.keyboard.press('Control+Digit1')
+  const hidden = page.locator('.workspace.hidden .term')
+  assert.ok((await hidden.count()) >= 4)
+  await page.waitForTimeout(500)
+  const { sizes, changes } = await hidden.evaluateAll(async (terms) => {
+    let changes = 0
+    const seen = new MutationObserver((list) => (changes += list.length))
+    for (const t of terms) seen.observe(t.querySelector('.xterm-screen'), { childList: true, subtree: true, characterData: true })
+    await new Promise((r) => setTimeout(r, 1500))
+    return { changes, sizes: terms.map((t) => t.clientWidth > 100 && t.clientHeight > 100) }
+  })
+  assert.ok(sizes.every(Boolean))
+  assert.equal(changes, 0)
+  await page.keyboard.press('Control+Shift+Tab')
+  assert.equal(await panes(page).count(), 4)
+})
+
 test('typing reaches only the focused pane, broadcast reaches all', async () => {
   await page.keyboard.type('just one')
   await page.keyboard.press('Enter')

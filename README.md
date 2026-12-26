@@ -62,7 +62,7 @@ nothing reaches your branch until you merge it.
     <td valign="top">
       <img src="docs/images/phone.png" alt="Answering agents from a phone, in Telegram">
       <h3>Your agents, on your phone</h3>
-      Hear in Telegram when an agent needs you. If you allow it, answer from there too: approve a command, pick an answer, or write the next instruction. <a href="docs/guide.md#your-phone">Set it up</a>
+      Hear in Telegram when an agent needs you. If you allow it, answer from there too: approve a command, pick an answer, add a task, or stop an agent. <a href="docs/guide.md#your-phone">Set it up</a>
     </td>
     <td valign="top">
       <img src="docs/images/browser.png" alt="A web app open beside the agent that builds it">
@@ -92,6 +92,7 @@ nothing reaches your branch until you merge it.
 - Tabs and layouts come back after a restart, and Claude continues its conversations. Save a mix you often open as a preset.
 - [Undo](docs/guide.md#tabs-and-panes) a closed pane, a closed tab or a deleted task.
 - Send one prompt to several agents at once, or find text in a terminal.
+- Used a window for each project? [Bring them into one](docs/guide.md#several-windows).
 
 **Work without watching**
 - [Overnight](docs/guide.md#overnight), agents go through the tasks you pick, wait out usage limits and leave you a summary.
@@ -100,6 +101,7 @@ nothing reaches your branch until you merge it.
 - Queue a task for when a busy agent is free, or have an agent [plan the tasks](docs/guide.md#tasks) for something big.
 
 **Keep the overview**
+- What each project takes of your PC's [memory](docs/guide.md#memory). Leads wait before starting more agents than fit.
 - A [report](docs/guide.md#the-report) on what got done in every project in the last days.
 - [Worktrees](docs/guide.md#worktrees): merge, reopen or discard each agent's copy. If a merge conflicts, an agent can resolve it.
 - A [team](docs/guide.md#your-team) with roles you can change, from architect to marketing specialist.
@@ -155,6 +157,9 @@ flowchart LR
 | Browser | `src-tauri/src/browser.rs`, `src/components/BrowserView.tsx` | Pages get a webview made without Tauri, so they have no way to call the app. |
 | Phone | `src-tauri/src/phone.rs`, `src/phone.ts` | A Telegram bot. An answer is tied to the one question it was given for. |
 | Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs the plan of every lead, keeps clashing tasks apart, and carries messages. |
+| Shared notes | `src/notes.ts` | Picks the notes that concern a task, so that an agent doesn't pay for reading all of them. |
+| Memory | `src/memory.ts`, `src-tauri/src/memory.rs` | Counts each pane with everything it started, and holds back agents while memory is short. |
+| Joining windows | `src/joining.ts`, `src-tauri/src/windows.rs` | Takes only closed windows, and sets their data aside once it is saved here. |
 | Long tasks | `src-tauri/src/longtask.rs` | Windows limits a command line to 32,767 characters. The rest of a longer task goes into a file that only its agent may read without asking. |
 | Chores | `src/chores.ts`, `src/caretaker.ts` | Goes by the calendar. What came due while the app was closed runs once when it opens. |
 | Worktrees | `src-tauri/src/worktree.rs` | Creates, compares, merges and removes each agent's copy. |

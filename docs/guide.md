@@ -42,6 +42,11 @@ Physarum finds PowerShell, PowerShell 7, Command Prompt and Git Bash on your PC.
 default in Settings (Ctrl+,), choose any mix when opening a tab, or add one from the
 command palette. For anything else, such as WSL, add its command as an agent in Settings.
 
+**Copying.** Mark text and press Ctrl+C, or right-click it. That works in terminals and
+everywhere else, such as reports, reviews and messages. In a terminal, Ctrl+C without marked
+text interrupts as usual, and a right click pastes. What Claude copies itself arrives too. A
+right click on a task has **Copy text**.
+
 ## The browser
 
 Ctrl+Shift+9 opens a web page beside your agents. Type an address, or just a port such as
@@ -137,6 +142,26 @@ needs you, and so do the buttons beside the search in the title bar.
 - **Agents at work, all leads together** limits how many agents run at once, for a PC with
   little memory or to save tokens. The leads themselves don't count.
 
+### Shared notes
+
+Agents on a job leave each other notes. An agent that starts gets the ones that concern its
+task in full, and the beginning of the others, which it can read when it needs them. When there
+are many, Physarum asks the lead to merge them and drop what is out of date.
+
+### Memory
+
+The status bar shows how much memory is free. Click it to see what the panes of each project
+use. Leads and overnight work start no more agents while less than 1 GB is free, which you can
+change there. One agent can always work, so nothing gets stuck.
+
+### Several windows
+
+If you used a window for each project, **Bring in another window** in the main menu moves the
+tabs, tasks and leads of one into the window you are in. Close that other window first. Its
+leads come paused, and go on where they were once you press Continue. Both windows can't have
+a lead for the same project. The other window's data is renamed to `state.joined-<number>.json`
+in its folder, so nothing is lost. Its phone connection stays behind.
+
 ## Your team
 
 Agents on a job can take on a role: architect, builder, tester, reviewer, documentation
@@ -191,8 +216,20 @@ uses this PC. During a night run or while a lead works alone, only the summary m
   the terminal too, and the first answer counts. Something too long to show in full can only
   be denied from the phone.
 - approve or decline what a lead asks, or write to it.
-- reply to a message to write to its agent, or send `/status` to see all agents and pick one. `/help`
-  lists everything the bot understands.
+- reply to a message to write to its agent.
+- send a command:
+
+| Command | What it does |
+| --- | --- |
+| `/status` | Shows what every agent is doing. Pick one to write to it. |
+| `/inbox` | Shows what waits for you, with buttons to answer. |
+| `/tasks` | Shows how far every project is. |
+| `/new Fix the login` | Puts a task on the board. It starts only when you press **Start it now**. |
+| `/screen` | Shows the end of an agent's terminal. |
+| `/stop` | Interrupts an agent, or pauses and continues a lead. |
+| `/report` | Sums up the last 24 hours. |
+| `/quiet 2` | No sounds for 2 hours. `/quiet off` ends that. |
+| `/help` | Lists all of these. |
 
 Messages then show what agents ask for, such as commands. They pass through Telegram, which can
 read them, and anyone who can open your Telegram can answer for you. Codex's questions can't be

@@ -279,7 +279,8 @@ summary:hover { color: var(--text); }
 .bars span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .bars div { display: flex; align-items: center; gap: 8px; padding-right: 48px; }
 .bars i { flex: none; min-width: 2px; height: 10px; border-radius: 0 4px 4px 0; background: var(--series); }
-.bars b { font-size: 12px; font-weight: 500; color: var(--dim); }
+.bars b { font-size: 12px; font-weight: 500; color: var(--dim); white-space: nowrap; }
+.joinable { padding: 9px 0; border-top: 1px solid var(--line); }
 .usage table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .usage :is(th, td) { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
 .usage thead th { color: var(--dim); }

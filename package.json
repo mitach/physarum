@@ -1,6 +1,6 @@
 {
   "name": "physarum",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Tiled terminal workspaces for running many AI coding agents side by side",
   "scripts": {

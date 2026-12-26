@@ -26,13 +26,12 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, active }: 
         return (
           <div
             key={`${pane.id}:${gen}`}
-            className="slot"
+            className={`slot ${zoomed && !isZoomed ? 'away' : ''}`}
             style={{
               left: pct(r.x),
               top: pct(r.y),
               width: pct(r.w),
-              height: pct(r.h),
-              visibility: zoomed && !isZoomed ? 'hidden' : undefined
+              height: pct(r.h)
             }}
           >
             <PaneView

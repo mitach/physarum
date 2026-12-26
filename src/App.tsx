@@ -139,7 +139,7 @@ export function App() {
       <Rail />
       <div className="middle">
         <main className="stage">
-          {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId} />)}
+          {workspaces.map((w) => started[w.id] && <WorkspaceView key={w.id} workspace={w} active={w.id === activeId && !fullBoard} />)}
           {!workspaces.length && dialog !== 'launcher' && <Launcher inline />}
         </main>
         {fullBoard && <FullBoard />}
