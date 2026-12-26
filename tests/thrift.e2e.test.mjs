@@ -70,7 +70,10 @@ test('a second agent waits for memory, but the first never does', async () => {
   await shut()
   await free(9)
   await until('the second agent', () => agent('commit two'))
-  const [one, two] = box.state().cards.filter((c) => !c.lead)
+  const both = () => box.state().cards.filter((c) => !c.lead)
+  // It is saved a moment after the agent has begun.
+  await until('its start to be saved', () => both()[1].started)
+  const [one, two] = both()
   assert.equal(one.stage, 'working', 'it did not wait for the first to finish')
   assert.ok(two.started - one.started > 3000)
   await told('has stopped')

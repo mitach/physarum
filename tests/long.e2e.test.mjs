@@ -46,8 +46,9 @@ after(async () => {
 })
 
 test('an agent gets a task of 45,000 characters, and the lead hears when it is done', async () => {
-  const notes = Array.from({ length: 40 }, (_, n) => ({ by: 'T0', text: `Note ${n} says "keep C:\\it". ${'Something to know. '.repeat(56)}` }))
-  await between((s) => void ((s.jobs ? s.jobs[0] : s.job).notes = notes))
+  // Notes are shortened, but what counts as done always goes along whole.
+  const points = Array.from({ length: 40 }, (_, n) => `Point ${n} says "keep C:\\it". ${'Something to check. '.repeat(55)}`)
+  await between((s) => void (s.jobs[0].done = points.join('\n')))
   await tool('propose_plan', { summary: 'Long.', tasks: [{ id: 'T1', title: 'commit one.txt', details: 'Do it well', after: [] }] })
   await page.keyboard.press('Control+Shift+KeyH')
   await dialog().getByRole('button', { name: 'Approve 1 task' }).click()
@@ -58,7 +59,8 @@ test('an agent gets a task of 45,000 characters, and the lead hears when it is d
   assert.match(passed, /Do it well/)
   const file = passed.match(/in the file (.*rest\.md)\./)[1]
   const all = passed + readFileSync(file, 'utf8')
-  for (const n of notes.keys()) assert.ok(all.includes(`Note ${n} says "keep C:\\it".`), `note ${n}`)
+  assert.ok(all.length > 45_000, `${all.length}`)
+  for (const n of points.keys()) assert.ok(all.includes(`Point ${n} says "keep C:\\it".`), `point ${n}`)
   await until('it to be allowed to read that file', () => /--allowedTools=Read\(\/\/\w\/.*\/tasks\/[\w-]+\/\*\*\)/.test(agent('task:"commit one.txt')[0].log))
   await told('T1 "commit one.txt" has stopped')
   assert.equal(card('T1').stage, 'review')
