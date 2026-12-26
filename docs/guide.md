@@ -126,6 +126,17 @@ Three options take more care, for more tokens:
 
 A lead can't edit files, and it can't answer an agent's permission questions for you.
 
+### Several leads
+
+Every project can have a lead of its own, one at a time. Open the lead window with
+Ctrl+Shift+H and choose **New lead**. The cards at its top switch between them and show who
+needs you, and so do the buttons beside the search in the title bar.
+
+- Plans, notes, limits and questions are kept apart. Pausing or ending one lead leaves the
+  others alone.
+- **Agents at work, all leads together** limits how many agents run at once, for a PC with
+  little memory or to save tokens. The leads themselves don't count.
+
 ## Your team
 
 Agents on a job can take on a role: architect, builder, tester, reviewer, documentation

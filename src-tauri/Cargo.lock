@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "physarum"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "arboard",
  "getrandom 0.4.4",

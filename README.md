@@ -40,6 +40,13 @@ nothing reaches your branch until you merge it.
     </td>
   </tr>
   <tr>
+    <td valign="top" colspan="2">
+      <img src="docs/images/leads.png" alt="Three leads side by side, each with its own project">
+      <h3>A lead for every project, in one window</h3>
+      Each lead has its own plan, team and questions, and works on without waiting for the others. You set how many agents may work at once in all of them together. <a href="docs/guide.md#several-leads">How it works</a>
+    </td>
+  </tr>
+  <tr>
     <td valign="top">
       <img src="docs/images/board.png" alt="The task board of all projects">
       <h3>A board that moves by itself</h3>
@@ -147,7 +154,8 @@ flowchart LR
 | Agent tools | `src-tauri/src/mcp.rs` | What an agent may do here depends on its key: add tasks, work in a team, or lead. |
 | Browser | `src-tauri/src/browser.rs`, `src/components/BrowserView.tsx` | Pages get a webview made without Tauri, so they have no way to call the app. |
 | Phone | `src-tauri/src/phone.rs`, `src/phone.ts` | A Telegram bot. An answer is tied to the one question it was given for. |
-| Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs a lead's plan, keeps clashing tasks apart, and carries messages. |
+| Jobs | `src/lead.ts`, `src/team.ts`, `src/jobplan.ts` | Runs the plan of every lead, keeps clashing tasks apart, and carries messages. |
+| Long tasks | `src-tauri/src/longtask.rs` | Windows limits a command line to 32,767 characters. The rest of a longer task goes into a file that only its agent may read without asking. |
 | Chores | `src/chores.ts`, `src/caretaker.ts` | Goes by the calendar. What came due while the app was closed runs once when it opens. |
 | Worktrees | `src-tauri/src/worktree.rs` | Creates, compares, merges and removes each agent's copy. |
 
