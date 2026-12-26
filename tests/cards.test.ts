@@ -18,6 +18,7 @@ test('a card follows its agent', () => {
   assert.equal(follow(done, 'p', 'working'), done, 'finished cards stay finished')
   const unsent = [card('a', { pane, started: 1, stage: 'waiting', unsent: 'a' })]
   assert.equal(follow(unsent, 'p', 'done'), unsent)
+  assert.deepEqual(stages(follow([{ ...unsent[0], stage: 'working' }], 'p', 'done')), ['review'], 'once it works, it can finish')
 })
 
 test('only the last card given to a pane follows it', () => {

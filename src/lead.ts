@@ -5,7 +5,7 @@ import { byPriority, cardTitle, duration, projectKey, workedFor } from './cards'
 import { checkTasks, clashing, missing, readChange, readTasks, taskText, tasksOf, withLessons, type PlanChange } from './jobplan'
 import { checksFor, isSettled, plain, takesModel } from './review'
 import { MODELS } from './roles'
-import { actions, folderName, notify, paneOf, useStore } from './store'
+import { actions, agentFor, folderName, notify, paneOf, useStore } from './store'
 import { addNote, deliver, heldBy, notesText, teamTool } from './team'
 import { TerminalSession } from './terminals'
 import { LEAD_NOTE, troubles } from './trouble'
@@ -570,8 +570,13 @@ function leadOf(id: string) {
       } else {
         const activity = card.pane && get().activity[card.pane.id]
         // Only the user can deal with these, and they have been told.
-        if (activity === 'needs-input' || activity === 'blocked' || card.unsent) continue
-        found.push(`${name} stopped before it was done${card.said ? `: ${short(card.said, 400)}` : '.'} Use message_task to have it go on.`)
+        if (activity === 'needs-input' || activity === 'blocked') continue
+        if (card.unsent) {
+          const pane = card.pane && paneOf(get(), card.pane.id)
+          // An agent we can't start with a task gets it from the user.
+          if (pane && TerminalSession.forPane(pane.id)?.hasAgent && !takesModel(agentFor(get(), pane).command)) continue
+          found.push(`${name} has not begun, because its agent could not be started with the task. Use message_task to start it again. The whole task is sent along, so don't repeat it. If that fails twice, use ask_user.`)
+        } else found.push(`${name} stopped before it was done${card.said ? `: ${short(card.said, 400)}` : '.'} Use message_task to have it go on.`)
       }
       told[card.id] = card.since ?? 0
     }

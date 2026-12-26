@@ -10,10 +10,11 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system}
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::command::{Launch, plan, plan_with_prompt, with_model};
 use crate::claude;
+use crate::command::{Launch, plan, plan_with_prompt, with_model};
 use crate::family::{self, Process};
 use crate::hooks::AgentHooks;
+use crate::longtask::LongTasks;
 use crate::mcp::Access;
 use crate::shells::{self, Shell};
 
@@ -147,7 +148,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
 }
 
 impl Ptys {
-    pub fn spawn(&self, req: SpawnRequest, shells: &[Shell], hooks: Option<&AgentHooks>, out: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
+    pub fn spawn(&self, req: SpawnRequest, shells: &[Shell], hooks: Option<&AgentHooks>, tasks: &LongTasks, out: Channel<InvokeResponseBody>) -> Result<Spawned, String> {
         if !Path::new(&req.cwd).is_dir() {
             return Err(format!("Folder not found: {}", req.cwd));
         }
@@ -169,6 +170,14 @@ impl Ptys {
         }
         let listens = reports || !tool_args.is_empty();
         extra.extend(tool_args);
+        let prompt = match &req.prompt {
+            Some(prompt) => {
+                let (prompt, rest) = tasks.shorten(&req.id, prompt)?;
+                extra.extend(rest.iter().flat_map(|dir| claude::file_args(command, dir)));
+                Some(prompt)
+            }
+            None => None,
+        };
 
         let prepare = |mut builder: CommandBuilder| {
             builder.cwd(&req.cwd);
@@ -180,7 +189,7 @@ impl Ptys {
             builder
         };
         let shell = shells::find(shells, &req.shell);
-        let with_prompt = req.prompt.as_deref().and_then(|prompt| plan_with_prompt(command, &extra, prompt));
+        let with_prompt = prompt.as_deref().and_then(|prompt| plan_with_prompt(command, &extra, prompt));
         let prompted = with_prompt.is_some();
         let launch = with_prompt.unwrap_or_else(|| plan(command, &extra));
         let mut first = prepare(launch.builder(&shell));
@@ -371,7 +380,7 @@ mod tests {
         let ptys = Ptys::default();
         let spawn = |id: &str| {
             let request = serde_json::json!({ "id": id, "cwd": std::env::temp_dir(), "command": "ping -n 60 127.0.0.1", "cols": 80, "rows": 24, "shell": "", "lead": false, "team": false, "canAddTasks": false, "mayCommit": false, "mayEdit": false });
-            ptys.spawn(serde_json::from_value(request).unwrap(), &[], None, Channel::new(|_| Ok(())))
+            ptys.spawn(serde_json::from_value(request).unwrap(), &[], None, &LongTasks { root: std::env::temp_dir().join("physarum-no-tasks") }, Channel::new(|_| Ok(())))
         };
         spawn("a").unwrap();
         assert!(!ptys.is_empty());

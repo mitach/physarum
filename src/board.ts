@@ -1,6 +1,7 @@
 import { api } from './api'
 import { cardTitle, currentCard, nextCard, promptFor } from './cards'
 import { missing } from './jobplan'
+import { takesModel } from './review'
 import { roleNote } from './roles'
 import { actions, agentFor, notify, paneOf, useStore } from './store'
 import { brief, dropMail, heldBy } from './team'
@@ -58,6 +59,8 @@ export function tell(card: Card, text: string, restart = false): string | null {
   if (!card.pane) return 'It has no agent.'
   const pane = paneOf(s, card.pane.id)
   const session = pane && TerminalSession.forPane(pane.id)
+  // A task that never arrived goes along with what it is told now.
+  if (card.unsent) text = `${card.unsent}\n\n${text}`
   // A pane of an open tab gets its terminal a moment after it appears.
   const opening = pane && !session && s.workspaces.some((w) => w.panes[pane.id] && s.started[w.id])
   if (opening || session?.isStarting) return 'Its agent is still starting. Try again in a moment.'
@@ -66,14 +69,17 @@ export function tell(card: Card, text: string, restart = false): string | null {
     const problem = obstacle(pane!.id)
     if (problem) return problem.text
     if (session.isDrafting) return 'Someone is typing in its terminal. Try again in a moment.'
-    session.submit(text)
+    // At its start an agent may ask about the folder, and Enter would answer that. Those that
+    // can begin with a task are started again instead.
+    if (card.unsent && takesModel(agentFor(s, pane!).command)) actions.restartWith(pane!.id, text)
+    else session.submit(text)
   } else {
     // Only Claude panes resume their conversation. Others need to hear about the task again.
-    const prompt = card.pane.sessionId || card.lead ? text : `You worked on this task in this folder before:\n${promptFor(card)}\n\nNow do this:\n${text}`
+    const prompt = card.pane.sessionId || card.lead || card.unsent ? text : `You worked on this task in this folder before:\n${promptFor(card)}\n\nNow do this:\n${text}`
     if (pane) actions.restartWith(pane.id, prompt)
     else actions.reopenWith(card, prompt, true)
   }
-  if (!card.lead) actions.patchCard(card.id, { stage: 'working' })
+  if (!card.lead) actions.patchCard(card.id, { stage: 'working', unsent: undefined })
   return null
 }
 
@@ -104,7 +110,7 @@ export function giveCard(cardId: string, paneId: string): void {
   if (card.pane && paneOf(s, card.pane.id) && !(card.unsent && card.pane.id === paneId)) {
     return notify('This task already has an agent. Move it to To do first to give it to another one.')
   }
-  if (card.job && s.jobs.some((j) => j.id === card.job)) return notify('This task is part of a job, which starts its own agents.')
+  if (card.job && !card.unsent && s.jobs.some((j) => j.id === card.job)) return notify('This task is part of a job, which starts its own agents.')
   const current = currentCard(s.cards, paneId)
   const onTask = current && current !== card && (current.stage === 'working' || current.stage === 'waiting')
   if (!card.unsent && (onTask || obstacle(paneId)?.busy)) {

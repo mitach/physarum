@@ -10,6 +10,7 @@ mod family;
 mod hooks;
 mod https;
 mod jobs;
+mod longtask;
 mod mcp;
 mod phone;
 mod ptys;
@@ -31,6 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWin
 use attachments::Attachments;
 use hooks::{AgentHooks, Questions};
 use jobs::{Finished, Jobs};
+use longtask::LongTasks;
 use ptys::{Ptys, SpawnRequest, Spawned};
 use shells::Shell;
 use store::Store;
@@ -83,10 +85,11 @@ fn pty_spawn(
     ptys: State<Ptys>,
     shells: State<Vec<Shell>>,
     hooks: State<Hooks>,
+    tasks: State<LongTasks>,
     request: SpawnRequest,
     output: Channel<InvokeResponseBody>,
 ) -> Result<Spawned, String> {
-    ptys.spawn(request, &shells, hooks.0.as_ref(), output)
+    ptys.spawn(request, &shells, hooks.0.as_ref(), &tasks, output)
 }
 
 // These run on the main thread, which keeps keystrokes in order. None of them block.
@@ -366,6 +369,9 @@ fn main() {
             app.manage(browser::BrowserDir(dir.join("browser")));
             app.manage(Reports(dir.join("reports")));
             app.manage(Attachments { root: dir.join("attachments") });
+            let tasks = LongTasks { root: dir.join("tasks") };
+            tasks.forget_old();
+            app.manage(tasks);
 
             let handle = app.handle().clone();
             let task_handle = handle.clone();

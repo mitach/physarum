@@ -110,8 +110,6 @@ test('all leads share a limit on agents', async () => {
   for (const [tab, goal] of [['Job', 'First goal'], ['other project job', 'Second goal']]) {
     await tool(tab, goal, 'change_plan', { reason: 'More', add: [{ id: 'T2', title: 'work', details: goal, after: [] }], change: [], drop: [] })
   }
-  let most = 0
-  const watch = setInterval(() => { most = Math.max(most, box.state().cards.filter((c) => c.stage === 'working' && !c.lead).length) }, 100)
   for (const name of [/demo project/, /other project/]) {
     await page.keyboard.press('Control+Shift+KeyH')
     await leads().getByRole('button', { name }).click()
@@ -119,8 +117,11 @@ test('all leads share a limit on agents', async () => {
     await shut()
   }
   await until('both to have run', () => box.agents().filter((a) => a.log.includes('task:"work')).length === 2, 20000).catch((e) => { throw new Error(`${e.message} ${JSON.stringify([box.state().leadsAtOnce, saved().map((j) => [j.cwd.slice(-14), j.state, j.asks.map((a) => a.kind), j.log.slice(-4).map((l) => l.text)]), box.state().cards.map((c) => [c.cwd.slice(-14), c.task, c.stage, c.check?.state])])}`) })
-  clearInterval(watch)
-  assert.equal(most, 1)
+  // These agents are quick, so go by what their cards remember.
+  const both = () => box.state().cards.filter((c) => c.task === 'T2')
+  await until('both to be done', () => both().length === 2 && both().every((c) => c.stage === 'review'))
+  const [a, b] = both().map((c) => c.history.filter((h) => h.stage).map((h) => h.at)).sort((x, y) => x[0] - y[0])
+  assert.ok(a[1] <= b[0], `the second began at ${b[0]}, before the first was done at ${a[1]}`)
 })
 
 test('pausing and ending one leaves the other alone, also after a restart', async () => {

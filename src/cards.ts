@@ -57,8 +57,8 @@ export function follow(cards: Card[], paneId: string, event: AgentEvent['type'])
     // Interrupted, or the agent quit.
     : card.stage === 'working' ? 'waiting'
     : card.stage
-  // A task that hasn't been sent isn't being worked on, whatever the agent does.
-  if (stage === card.stage || card.unsent) return cards
+  // An agent that waits for its task isn't working on it, whatever it does.
+  if (stage === card.stage || (card.unsent && card.stage !== 'working')) return cards
   return change(cards, card, { stage })
 }
 

@@ -6,6 +6,7 @@ import type { Agent, AgentEvent, Card, Conflict, Job, Pane, PhoneLink, Preset, S
 import type { OpenMenu } from './components/Menu'
 import { DEFAULT_ROLES } from './roles'
 import { applyTheme } from './themes'
+import { LEAD_NOTE } from './trouble'
 import { putBack, rejoin } from './undo'
 import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } from './layout'
 
@@ -883,8 +884,9 @@ export async function hydrate(): Promise<void> {
   const cards = (saved.cards ?? []).map((c): Card => ({
     ...c,
     stage: c.stage === 'working' ? 'waiting' : c.stage,
-    // Version 0.5 only saved whether it was unsent.
-    unsent: c.unsent && (typeof c.unsent === 'string' ? c.unsent : c.text),
+    // Version 0.5 only saved whether it was unsent. Until version 0.12, a task that was too long
+    // stayed unsent for good, even after the lead had told its agent what to do.
+    unsent: !saved.jobs && c.job && c.history?.some((h) => h.note === LEAD_NOTE) ? undefined : c.unsent && (typeof c.unsent === 'string' ? c.unsent : c.text),
     check: c.check?.state === 'running' ? undefined : c.check,
     aiReview: c.aiReview?.state === 'running' ? undefined : c.aiReview
   }))
