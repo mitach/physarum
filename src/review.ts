@@ -56,7 +56,7 @@ export function fixChecks(card: Card, quiet = false): boolean {
   if (!card.check || (!pane && !card.lead)) return false
   const prompt = `The project's checks failed. Fix the cause, not the check itself.\nCommand: ${checksFor(card.cwd)}\nEnd of its output:\n${card.check.output.slice(-FOR_AGENT)}`
   if (card.lead) {
-    actions.tellLead(`${prompt}\nAdd a task for this.`)
+    actions.tellLead(card.id, `${prompt}\nAdd a task for this.`)
     return true
   }
   if (!ask(pane!.id, prompt, 'Sent the failed checks to the agent.', quiet)) return false
@@ -95,7 +95,7 @@ export function sendBack(card: Card, comment: string): boolean {
   if (!card.pane) return false
   const s = get()
   if (card.lead) {
-    actions.tellLead(comment)
+    actions.tellLead(card.id, comment)
     actions.noteOnCard(card.id, 'Sent back', comment)
     return true
   }

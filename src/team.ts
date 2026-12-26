@@ -11,8 +11,8 @@ const MAX_MESSAGES = 8
 const MAX_NOTES = 40
 const MAX_TEXT = 1500
 
-const change = (next: Partial<Job>) => useStore.setState((s) => ({ job: s.job && { ...s.job, ...next } }))
-const log = (text: string) => actions.noteOnJob(text)
+const jobOf = (id: string) => get().jobs.find((j) => j.id === id)
+const change = (id: string, next: Partial<Job>) => useStore.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...next } : j)) }))
 const tasksOfJob = (job: Job) => get().cards.filter((c) => c.job === job.id && !c.lead)
 const state = (c: Card) => ({ todo: 'not started', working: 'being worked on', waiting: 'stopped', review: 'finished, not accepted yet', done: 'accepted' })[c.stage]
 
@@ -34,25 +34,23 @@ export function brief(card: Card, job: Job): string {
   ].join('')
 }
 
-export const dropMail = (task: string) => change({ mail: (get().job?.mail ?? []).filter((m) => m.to !== task) })
+export const dropMail = (job: string, task: string) => change(job, { mail: (jobOf(job)?.mail ?? []).filter((m) => m.to !== task) })
 
-export function addNote(by: string, value: unknown): string {
+export function addNote(job: Job, by: string, value: unknown): string {
   const text = String(value ?? '').trim()
-  const job = get().job!
   if (!text) throw 'The note is empty.'
   if (text.length > MAX_TEXT) throw `Keep notes under ${MAX_TEXT} characters.`
   if ((job.notes?.length ?? 0) >= MAX_NOTES) throw 'There are too many notes already. Put it in your summary instead.'
-  change({ notes: [...(job.notes ?? []), { by, text }] })
-  log(`${by} noted: ${text}`)
+  change(job.id, { notes: [...(job.notes ?? []), { by, text }] })
+  actions.noteOnJob(job.id, `${by} noted: ${text}`)
   return 'Saved. Agents that start later begin with it, and others can read it.'
 }
 
 /** Tools for the agents that do a job's tasks. */
-export function teamTool(card: Card, tool: string, args: Record<string, unknown>): string {
-  const job = get().job!
+export function teamTool(job: Job, card: Card, tool: string, args: Record<string, unknown>): string {
   const me = card.task!
   if (tool === 'read_notes') return notesText(job)
-  if (tool === 'add_note') return addNote(me, args.text)
+  if (tool === 'add_note') return addNote(job, me, args.text)
   if (tool !== 'message_agent') throw 'This tool is only for the lead.'
   const to = String(args.task ?? '').trim()
   const text = String(args.text ?? '').trim()
@@ -64,20 +62,20 @@ export function teamTool(card: Card, tool: string, args: Record<string, unknown>
     if (to === me) throw 'That is your own task.'
     if (!target) throw `There is no task ${to}. Others are: ${[...tasksOfJob(job).filter((c) => c.id !== card.id).map((c) => c.task), 'lead'].join(', ')}.`
     if (target.stage === 'done') throw `${to} was accepted, and its agent is gone. Tell the lead instead.`
-    change({ mail: [...(job.mail ?? []), { to, from: me, text }] })
-  } else change({ news: [...job.news, `${me} says: ${text}`] })
+    change(job.id, { mail: [...(job.mail ?? []), { to, from: me, text }] })
+  } else change(job.id, { news: [...job.news, `${me} says: ${text}`] })
   actions.patchCard(card.id, { sent: (card.sent ?? 0) + 1 })
-  log(`${me} to ${target ? to : 'the lead'}: ${text}`)
+  actions.noteOnJob(job.id, `${me} to ${target ? to : 'the lead'}: ${text}`)
   return 'It arrives when they are free. Don\'t wait for an answer. If you can\'t go on without one, stop and say so.'
 }
 
 /** Hand messages to agents that have stopped. Others keep theirs until they do. */
 export function deliver(job: Job): void {
   for (const card of tasksOfJob(job)) {
-    const mail = (get().job?.mail ?? []).filter((m) => m.to === card.task)
+    const mail = (jobOf(job.id)?.mail ?? []).filter((m) => m.to === card.task)
     if (!mail.length || card.stage === 'todo' || card.stage === 'working') continue
     const text = mail.map((m) => `[Physarum] ${m.from} writes: ${m.text}`).join('\n')
-    if (card.stage === 'done' || tell(card, `${text}\nThis comes from another agent in the job. Act on it if it concerns your task, and then finish as before.`) === null) dropMail(card.task!)
+    if (card.stage === 'done' || tell(card, `${text}\nThis comes from another agent in the job. Act on it if it concerns your task, and then finish as before.`) === null) dropMail(job.id, card.task!)
   }
 }
 

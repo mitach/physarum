@@ -26,7 +26,7 @@ function entries(): Entry[] {
     ...s.workspaces.flatMap((w) =>
       Object.values(w.panes).map((p): Entry => ({ id: p.id, group: 'Open panes', title: p.title ?? paneName(s, p), about: w.name, icon: p.agentId === 'browser' ? 'globe' : 'terminal', run: () => actions.reveal(p.id) }))
     ),
-    ...s.cards.map((c): Entry => ({ id: c.id, group: 'Your tasks', title: cardTitle(c), about: STAGES.find((x) => x.id === c.stage)?.name, icon: 'tasks', run: () => (c.lead ? actions.open('job') : actions.editCard(c.id)) }))
+    ...s.cards.map((c): Entry => ({ id: c.id, group: 'Your tasks', title: cardTitle(c), about: STAGES.find((x) => x.id === c.stage)?.name, icon: 'tasks', run: () => (c.lead ? actions.openJob(c.id) : actions.editCard(c.id)) }))
   ]
 }
 

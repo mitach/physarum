@@ -180,6 +180,8 @@ export interface PlannedTask {
 /** Something the lead wants from the user. */
 export interface Ask {
   id: string
+  /** The job whose lead asks. */
+  job: string
   kind: 'plan' | 'change' | 'accept' | 'question'
   text: string
   tasks?: PlannedTask[]
@@ -354,7 +356,10 @@ export interface SavedState {
   /** Whether agents can put tasks on the board. */
   agentTasks: boolean
   night: Night | null
-  job: Job | null
+  /** One for each project at most. */
+  jobs: Job[]
+  /** How many agents all leads together may have at work. 0 for no limit. */
+  leadsAtOnce: number
   /** Where to announce what. */
   alerts: Record<AlertKind, { pc: boolean; phone: boolean }>
   /** away: only disturb the phone while nobody is at this PC. answers: do what is sent from it. */

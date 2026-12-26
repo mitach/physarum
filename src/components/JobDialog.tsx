@@ -9,6 +9,7 @@ import { actions, activeWorkspace, folderName, knownProjects, notify, paneOf, us
 import type { Ask, Card, Job, JobLimits, PlannedTask } from '../types'
 import { CheckState, RoleTag } from './CardParts'
 import { Confirm } from './Confirm'
+import { Icon } from './Icon'
 import { JobMap } from './JobMap'
 import { Modal } from './Modal'
 
@@ -17,11 +18,50 @@ const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-dig
 
 /** Give a lead a job, answer it, and see how it goes. */
 export function JobDialog() {
-  const job = useStore((s) => s.job)
+  const jobs = useStore((s) => s.jobs)
+  const open = useStore((s) => s.jobOpen)
+  // Without a choice, it is about the project in view.
+  const here = projectKey(useStore((s) => activeWorkspace(s)?.cwd) ?? '')
+  const job = open === 'new' ? undefined : (jobs.find((j) => j.id === open) ?? jobs.find((j) => projectKey(j.cwd) === here))
   return (
-    <Modal title="Lead" className={job ? 'wide' : 'medium'} key={job ? 1 : 0}>
-      {job ? <Running job={job} /> : <Setup />}
+    <Modal title="Lead" className={job || jobs.length ? 'wide' : 'medium'} key={jobs.length ? 1 : 0}>
+      {jobs.length > 0 && <Leads jobs={jobs} open={job?.id} />}
+      {job ? <Running key={job.id} job={job} /> : <Setup key="new" />}
     </Modal>
+  )
+}
+
+/** All leads, one for each project. */
+function Leads({ jobs, open }: { jobs: Job[]; open?: string }) {
+  const cards = useStore((s) => s.cards)
+  const most = useStore((s) => s.leadsAtOnce)
+  return (
+    <nav className="leads" aria-label="Leads">
+      <div>
+        {jobs.map((j) => {
+          const tasks = tasksOf(cards, j).filter((c) => !c.lost)
+          const done = tasks.filter((c) => c.stage === 'done').length
+          const busy = tasks.filter((c) => c.stage === 'working').length
+          const calls = j.asks.length > 0 || j.state === 'ready'
+          return (
+            <button key={j.id} className={`${j.id === open ? 'on' : ''} ${calls ? 'calls' : ''}`} aria-current={j.id === open} title={j.cwd} onClick={() => actions.openJob(j.id)}>
+              <strong>{folderName(j.cwd)}</strong>
+              <small>{j.state === 'ready' ? 'Ready for you' : j.asks.length ? 'Needs you' : j.state === 'paused' ? 'Paused' : j.state === 'planning' ? 'Planning' : busy ? `${busy} at work` : 'Working'}</small>
+              <progress aria-label={`Tasks accepted in ${folderName(j.cwd)}`} max={tasks.length || 1} value={done} />
+            </button>
+          )
+        })}
+        <button className={open ? 'new' : 'new on'} aria-current={!open} onClick={() => actions.openJob('new')}><Icon name="add" size={15} />New lead</button>
+      </div>
+      {jobs.length > 1 && (
+        <label title="Fewer agents need less memory and fewer tokens">Agents at work, all leads together
+          <select value={most} onChange={(e) => useStore.setState({ leadsAtOnce: +e.target.value })}>
+            <option value={0}>No limit</option>
+            {[1, 2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>At most {n}</option>)}
+          </select>
+        </label>
+      )}
+    </nav>
   )
 }
 
@@ -54,8 +94,11 @@ let draft = ''
 
 function Setup() {
   const agents = useStore((s) => s.agents).filter((a) => takesModel(a.command))
-  const projects = knownProjects()
-  const [cwd, setCwd] = useState(() => useStore.getState().boardProject ?? activeWorkspace()?.cwd ?? projects[0])
+  const jobs = useStore((s) => s.jobs)
+  const all = knownProjects()
+  // Each project has one lead at most.
+  const projects = all.filter((p) => !jobs.some((j) => projectKey(j.cwd) === projectKey(p)))
+  const [cwd, setCwd] = useState(() => [useStore.getState().boardProject, activeWorkspace()?.cwd].find((p) => p && projects.some((x) => projectKey(x) === projectKey(p))) ?? projects[0])
   const [goal, setGoal] = useState(draft)
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
   const [model, setModel] = useState('')
@@ -72,6 +115,13 @@ function Setup() {
       <h1>Give a lead a job</h1>
       <p>A lead has to be Claude or Codex, and neither is among your agents.</p>
       <div className="buttons"><button className="primary" onClick={() => useStore.setState({ dialog: 'settings' })}>Open settings</button></div>
+    </>
+  )
+  if (all.length && !projects.length) return (
+    <>
+      <h1>Every open project has a lead</h1>
+      <p>To give another project one, open the project in a tab first.</p>
+      <div className="buttons"><button className="primary" onClick={() => actions.open('launcher')}>Open a project</button></div>
     </>
   )
   return (
@@ -145,9 +195,9 @@ function Extra({ name, about, on, onChange }: { name: string; about: string; on:
 /** Hand the job over for a while. */
 function Away({ job }: { job: Job }) {
   const [until, setUntil] = useState('07:00')
-  if (job.away) return <p className="away">You are away until {clock(job.away)}. The lead decides alone. <button onClick={() => goAway()}>I'm back</button></p>
+  if (job.away) return <p className="away">You are away until {clock(job.away)}. The lead decides alone. <button onClick={() => goAway(job.id)}>I'm back</button></p>
   return (
-    <form className="row away" onSubmit={(e) => { e.preventDefault(); goAway(nextTime(until, Date.now())) }}>
+    <form className="row away" onSubmit={(e) => { e.preventDefault(); goAway(job.id, nextTime(until, Date.now())) }}>
       <label className="grow" htmlFor="away-until">Going away? The lead decides alone until</label>
       <input id="away-until" type="time" required value={until} onChange={(e) => setUntil(e.target.value)} />
       <button>Go on without me</button>
@@ -228,7 +278,7 @@ function Running({ job }: { job: Job }) {
           onSubmit={(e) => {
             e.preventDefault()
             if (!message.trim()) return
-            tellLead(message.trim())
+            tellLead(job.id, message.trim())
             setMessage('')
           }}
         >
@@ -240,11 +290,11 @@ function Running({ job }: { job: Job }) {
       </section>
       </div><Log job={job} /></div>
       <div className="buttons">
-        <Confirm sure="End it and keep what was made" onConfirm={() => { endJob(); close() }}>End job...</Confirm>
+        <Confirm sure="End it and keep what was made" onConfirm={() => { endJob(job.id); close() }}>End job...</Confirm>
         <span className="grow" />
         {job.state === 'paused'
-          ? <button className="primary" disabled={over} onClick={() => resumeJob(limits)}>Continue</button>
-          : job.state !== 'ready' && <button onClick={() => pauseJob('you')}>Pause everything</button>}
+          ? <button className="primary" disabled={over} onClick={() => resumeJob(job.id, limits)}>Continue</button>
+          : job.state !== 'ready' && <button onClick={() => pauseJob(job.id, 'you')}>Pause everything</button>}
       </div>
     </>
   )
@@ -302,7 +352,7 @@ export function Request({ ask }: { ask: Ask }) {
   const chosen = tasks.filter((t) => t.on && t.title.trim()).map(({ on: _, ...t }): PlannedTask => t)
   const edit = (i: number, change: Partial<(typeof tasks)[number]>) => setTasks(tasks.map((t, j) => (i === j ? { ...t, ...change } : t)))
   const { change } = ask
-  const critique = useStore((s) => s.job?.critique)
+  const critique = useStore((s) => s.jobs.find((j) => j.id === ask.job)?.critique)
   const roles = useStore((s) => s.roles)
   const agents = useStore((s) => s.agents)
   return (

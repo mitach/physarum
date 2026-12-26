@@ -13,7 +13,7 @@ export function openCardMenu(e: MouseEvent, card: Card): void {
   const s = useStore.getState()
   const led = isLed(s, card)
   if (card.lead) {
-    return openMenu(e, { label: 'Job', groups: [{ items: [{ label: 'Open job', icon: 'lead', run: () => actions.open('job') }] }] })
+    return openMenu(e, { label: 'Job', groups: [{ items: [{ label: 'Open job', icon: 'lead', run: () => actions.openJob(card.id) }] }] })
   }
   const items: MenuItem[] = [{ label: 'Open task', icon: 'edit', run: () => actions.editCard(card.id) }]
   if (card.stage === 'todo' && !led) items.unshift({ label: 'Start', icon: 'play', disabled: s.busy !== null, run: () => void startCard(card.id) })

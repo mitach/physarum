@@ -9,7 +9,7 @@ import { App } from './App'
 import { Crash } from './components/Crash'
 import { watchChores } from './caretaker'
 import { watchClosing } from './closing'
-import { watchJob } from './lead'
+import { watchJobs } from './lead'
 import { watchNight } from './night'
 import { watchPhone } from './phone'
 import { watchCards } from './review'
@@ -21,7 +21,7 @@ void hydrate().then(() => {
   watchClosing()
   watchCards()
   watchNight()
-  watchJob()
+  watchJobs()
   watchChores()
   watchPhone()
 })

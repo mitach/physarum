@@ -6,7 +6,7 @@ export interface Alert {
   kind: AlertKind
   title: string
   body: string
-  /** The pane that a click shows, or `night` for the summary. */
+  /** The pane that a click shows, `night` for the summary, or `job:` and its id. */
   open: string
   /** What the lead of a job asks. */
   ask?: Ask
@@ -25,10 +25,10 @@ export function alertPhone(alert: Alert): void {
 
 /** Every alert goes through here, so each place gets the kinds chosen for it. */
 export function alert(alert: Alert, phone = true): void {
-  const { alerts, night, job } = useStore.getState()
+  const { alerts, night, jobs } = useStore.getState()
   const wanted = alerts[alert.kind]
   // Whoever is asleep next to the PC only needs to hear that it is over.
-  const quiet = (night && !night.ended) || (job?.away && alert.kind !== 'night')
+  const quiet = (night && !night.ended) || (jobs.some((j) => j.away) && alert.kind !== 'night')
   if (wanted.pc && !quiet && !document.hasFocus()) api.notify(alert.title, alert.body, alert.open)
   if (phone) alertPhone(alert)
 }

@@ -17,7 +17,7 @@ const isCard = (e: DragEvent) => e.dataTransfer.types.includes(CARD_DRAG)
 function drop(id: string, stage: Stage, before?: string): void {
   const card = useStore.getState().cards.find((c) => c.id === id)
   if (!card) return
-  if (card.lead) return useStore.setState({ dialog: 'job' })
+  if (card.lead) return actions.openJob(card.id)
   if (stage === 'working' && card.stage === 'todo') return void startCard(id)
   actions.moveCard(id, stage, before)
 }
@@ -281,7 +281,7 @@ function CardView({ card, target, worktree, refresh, showProject, onLabel }: Car
         {queue && <button onClick={() => actions.patchCard(card.id, { after: undefined })}>Leave queue</button>}
         {card.unsent && pane && <button className="primary" onClick={() => giveCard(card.id, pane.id)}>Send task</button>}
         {card.stage === 'waiting' && pane && !card.unsent && !card.lead && <button className={asks ? 'primary' : ''} onClick={() => actions.reveal(pane.id)}>{asks ? 'Answer' : 'Go to it'}</button>}
-        {card.lead && !review && <button onClick={() => useStore.setState({ dialog: 'job' })}>Open job</button>}
+        {card.lead && !review && <button onClick={() => actions.openJob(card.id)}>Open job</button>}
         {stopped && !card.lead && <button onClick={() => reopenCard(card.id)}>Reopen</button>}
         {review && <button onClick={() => actions.reviewCard(card.id)}>Review</button>}
         {review && <FinishButtons card={card} target={target} worktree={worktree} refresh={refresh} />}

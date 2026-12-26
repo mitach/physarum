@@ -18,26 +18,27 @@ export interface Matter {
   /** The pane to show. */
   pane?: string
   open?: 'job' | 'night' | 'review'
+  job?: string
 }
 
 /** Everything that waits for the user, in every project. */
 export function matters(s: State): Matter[] {
   const list: Matter[] = []
-  const { job, night } = s
-  if (job) {
+  const { jobs, night } = s
+  for (const job of jobs) {
     const card = s.cards.find((c) => c.id === job.id)
-    const base = { project: job.cwd, at: job.log.at(-1)?.at ?? 0, open: 'job' as const }
+    const base = { project: job.cwd, at: job.log.at(-1)?.at ?? 0, open: 'job' as const, job: job.id }
     const goal = card ? cardTitle(card) : 'The job'
     for (const ask of job.asks) list.push({ ...base, id: ask.id, group: 'Needs an answer', icon: 'lead', title: goal, ask })
-    if (job.state === 'ready') list.push({ ...base, id: 'ready', group: 'Ready for you', icon: 'lead', title: goal, detail: 'The whole job is done. Review and merge it.' })
-    if (job.state === 'paused' && job.why !== 'you') list.push({ ...base, id: 'paused', group: 'Something went wrong', icon: 'pause', title: goal, detail: `The job is paused. ${WHY[job.why ?? 'you']}` })
+    if (job.state === 'ready') list.push({ ...base, id: `${job.id}-ready`, group: 'Ready for you', icon: 'lead', title: goal, detail: 'The whole job is done. Review and merge it.' })
+    if (job.state === 'paused' && job.why !== 'you') list.push({ ...base, id: `${job.id}-paused`, group: 'Something went wrong', icon: 'pause', title: goal, detail: `The job is paused. ${WHY[job.why ?? 'you']}` })
   }
   const panes = new Set<string>()
   for (const card of s.cards) {
     if (card.lead || (card.stage !== 'waiting' && card.stage !== 'review')) continue
     const pane = card.pane && s.workspaces.some((w) => w.panes[card.pane!.id]) ? card.pane.id : undefined
     if (pane) panes.add(pane)
-    const led = !!card.job && job?.id === card.job
+    const led = !!card.job && jobs.some((j) => j.id === card.job)
     const activity = pane && s.activity[pane]
     const base = { id: card.id, title: cardTitle(card), project: card.cwd, at: card.since ?? card.created, card, pane }
     if (card.stage === 'waiting') {

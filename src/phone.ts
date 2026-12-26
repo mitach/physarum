@@ -39,9 +39,11 @@ let waiting: Waiting[] = []
 const answers = () => get().phone.answers
 /** Only the summary makes a sound then. */
 const atNight = () => {
-  const { night, job } = get()
-  return (!!night && !night.ended) || !!job?.away
+  const { night, jobs } = get()
+  return (!!night && !night.ended) || jobs.some((j) => j.away)
 }
+/** Whether a lead still waits for this answer. */
+const asked = (ask: Ask) => get().jobs.some((j) => j.asks.some((a) => a.id === ask.id))
 const short = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text)
 
 /** Telegram takes about one message a second, and they should arrive in order. */
@@ -168,7 +170,7 @@ async function pressed(topic: Topic, act: string): Promise<void> {
     if (option !== undefined) return answer(topic, answerWith(question, option), `You chose: ${option}`, 'Answered from the phone')
   }
   if (ask && ask.kind !== 'question' && (act === 'yes' || act === 'no')) {
-    if (topic.over || !get().job?.asks.some((a) => a.id === ask.id)) return close(topic, 'This was decided already.')
+    if (topic.over || !asked(ask)) return close(topic, 'This was decided already.')
     topic.over = true
     await close(topic, act === 'yes' ? 'You approved it.' : 'You declined it.')
     await decide(ask, act === 'yes')
@@ -182,12 +184,12 @@ function wrote(topic: Topic, text: string): Promise<void> | void {
     return say('It wants a yes or a no first. Use the buttons under its question.')
   }
   if (ask) {
-    if (!get().job) return say('That job is over.')
-    if (ask.kind === 'question' && get().job!.asks.some((a) => a.id === ask.id)) {
+    if (!get().jobs.some((j) => j.id === ask.job)) return say('That job is over.')
+    if (ask.kind === 'question' && asked(ask)) {
       void decide(ask, true, text)
       return close(topic, `You answered: ${short(text, 300)}`)
     }
-    tellLead(text)
+    tellLead(ask.job, text)
     return say('Told the lead.')
   }
   if (!pane || !paneOf(get(), pane)) return say(pane ? 'Its pane is closed.' : 'That message is not from an agent. Send /status to write to one.')

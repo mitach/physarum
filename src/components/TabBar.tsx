@@ -2,7 +2,8 @@ import type { KeyboardEvent } from 'react'
 import { api } from '../api'
 import { hint, keyLabels } from '../commands'
 import { ids } from '../layout'
-import { actions, agentFor, useStore } from '../store'
+import { actions, agentFor, folderName, useStore } from '../store'
+import type { Job } from '../types'
 import { Editable } from './Editable'
 import { Icon, Logo } from './Icon'
 import { openMainMenu, openTabMenu } from './MainMenu'
@@ -18,11 +19,27 @@ function onTabKey(e: KeyboardEvent<HTMLElement>, id: string): void {
   e.preventDefault()
 }
 
+const calls = (j: Job) => j.asks.length > 0 || j.state === 'ready'
+
+/** How the leads are doing. Many of them share one. */
+function JobPills({ jobs }: { jobs: Job[] }) {
+  if (jobs.length > 3) {
+    const waiting = jobs.filter(calls)
+    return <button className={`pill ${waiting.length ? 'waiting' : ''}`} onClick={() => actions.openJob((waiting[0] ?? jobs[0]).id)}><Icon name="lead" size={14} />{jobs.length} leads{waiting.length > 0 && `, ${waiting.length} ${waiting.length === 1 ? 'needs' : 'need'} you`}</button>
+  }
+  const text = (j: Job) => (j.state === 'ready' ? 'Job ready' : j.asks.length ? 'Lead needs you' : j.state === 'paused' ? 'Job paused' : 'Job running')
+  const brief = (j: Job) => (j.state === 'ready' ? 'ready' : j.asks.length ? 'needs you' : j.state === 'paused' ? 'paused' : 'running')
+  return jobs.map((j) => (
+    <button key={j.id} className={`pill ${calls(j) ? 'waiting' : ''}`} title={j.cwd} onClick={() => actions.openJob(j.id)}>
+      <Icon name="lead" size={14} />{jobs.length === 1 ? text(j) : <><strong>{folderName(j.cwd)}</strong> {brief(j)}</>}
+    </button>
+  ))
+}
+
 export function TabBar() {
   const state = useStore()
-  const { workspaces, activeId, status, started, job, night } = state
+  const { workspaces, activeId, status, started, jobs, night } = state
   const waiting = Object.values(status).filter((s) => s === 'attention').length
-  const jobText = job && (job.state === 'ready' ? 'Job ready' : job.asks.length ? 'Lead needs you' : job.state === 'paused' ? 'Job paused' : 'Job running')
   return (
     <header className="tabbar" data-tauri-drag-region>
       <button className="main-menu" aria-label="Main menu" title="Main menu" aria-haspopup="menu" aria-expanded={state.menu?.label === 'Main menu'} data-menu onClick={openMainMenu}>
@@ -71,7 +88,7 @@ export function TabBar() {
             <Icon name="bell" size={14} />{waiting} waiting
           </button>
         )}
-        {job && <button className={`pill ${job.asks.length || job.state === 'ready' ? 'waiting' : ''}`} onClick={() => actions.open('job')}><Icon name="lead" size={14} />{jobText}</button>}
+        <JobPills jobs={jobs} />
         {night && !night.ended && <button className="pill waiting" onClick={() => actions.open('night')}><Icon name="night" size={14} />Night run</button>}
         {night?.ended && !night.seen && <button className="pill waiting" onClick={() => actions.open('night')}><Icon name="night" size={14} />Night summary</button>}
         <button className="find" title="All commands, panes and tasks" onClick={() => actions.open('palette')}>

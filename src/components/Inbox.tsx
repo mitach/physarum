@@ -43,7 +43,7 @@ function Row({ matter: m }: { matter: Matter }) {
           {session && <button aria-expanded={peek !== undefined} onClick={() => setPeek(peek === undefined ? session.tail(14) : undefined)}>{peek === undefined ? 'Peek' : 'Hide'}</button>}
           {m.card?.check?.state === 'failed' && m.pane && <button onClick={() => fixChecks(m.card!, true)}>Ask to fix</button>}
           {m.open === 'review' && <button className="primary" onClick={() => actions.reviewCard(m.card!.id)}>Review</button>}
-          {m.open === 'job' && <button className="primary" onClick={() => actions.open('job')}>Open</button>}
+          {m.open === 'job' && <button className="primary" onClick={() => actions.openJob(m.job!)}>Open</button>}
           {m.open === 'night' && <button className="primary" onClick={() => actions.open('night')}>Open</button>}
           {!m.open && (m.pane ? <button className="primary" onClick={() => { close(); actions.reveal(m.pane!) }}>Go to it</button> : m.card && <button onClick={() => actions.editCard(m.card!.id)}>Open task</button>)}
         </div>

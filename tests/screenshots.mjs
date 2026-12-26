@@ -170,6 +170,18 @@ const shots = {
   browser: [{ workspaces: [{ id: 'w1', name: 'acme-web', cwd: project, panes: { p1: panes.p1, b1: pane('b1', 'browser', { url: site }) }, tree: split('row', [leaf('p1'), leaf('b1')], [0.5, 0.5]), focused: 'p1' }], board: false }, async () => {}, true],
   job: [{ cards: [...cards, ...jobCards], job }, (page) => page.keyboard.press('Control+Shift+KeyH')]
 }
+// Several leads, one for each project.
+const lone = (id, cwd, goal, state, tasks, more = {}) => ({
+  cards: [card(id, goal, 'working', { cwd, job: id, lead: true, pane: { ...pane(`${id}-lead`, 'claude'), cwd }, started: now - 60 * min }), ...tasks.map(([title, stage, role], i) => card(`${id}-${i}`, title, stage, { cwd, job: id, task: `T${i + 1}`, role, needs: i ? [`T${i}`] : [] }))],
+  job: { ...job, id, cwd, dir: cwd, state, before: undefined, why: undefined, asks: [], notes: [], log: [{ at: now, text: 'Started' }], time: 21 * min, tokens: 90000, ...more }
+})
+const second = lone('job2', mobile, 'Offline mode for the whole app', 'paused', [['Keep messages on the phone', 'done', 'architect'], ['Send what was written offline', 'done', 'builder'], ['Show what is not sent yet', 'todo', 'designer']], { before: 'working', why: 'you' })
+const third = lone('job3', docs, 'Rewrite the guide for new users', 'ready', [['New outline', 'done', 'architect'], ['Write the first steps', 'done', 'writer']])
+const several = { cards: [...cards, ...jobCards, ...second.cards, ...third.cards], jobs: [job, second.job, third.job], leadsAtOnce: 4 }
+shots.leads = [several, (page) => page.keyboard.press('Control+Shift+KeyH')]
+shots['leads-main'] = [several, async () => {}]
+shots['leads-new'] = [several, async (page) => { await page.keyboard.press('Control+Shift+KeyH'); await page.getByRole('button', { name: 'New lead' }).click() }]
+shots['leads-inbox'] = [several, (page) => page.keyboard.press('Control+Shift+KeyI')]
 const only = process.argv[4]?.split(',')
 let app
 try {

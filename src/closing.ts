@@ -1,6 +1,6 @@
 import { api } from './api'
 import { cardTitle } from './cards'
-import { actions, agentFor, notify, paneName, useStore, type State } from './store'
+import { actions, agentFor, folderName, notify, paneName, type State, useStore } from './store'
 
 /** Something that closing the app would cut short. */
 export interface Unfinished {
@@ -28,7 +28,7 @@ export function unfinished(s: State): Unfinished[] {
     if (c.aiReview?.state === 'running') list.push({ id: `review-${c.id}`, what: cardTitle(c), doing: 'is being reviewed' })
   }
   if (s.night && !s.night.ended) list.push({ id: 'night', what: 'The night run', doing: 'is not over' })
-  if (s.job?.state === 'planning' || s.job?.state === 'working') list.push({ id: 'job', what: 'The job', doing: 'is not finished' })
+  for (const j of s.jobs) if (j.state === 'planning' || j.state === 'working') list.push({ id: j.id, what: s.jobs.length > 1 ? `The job in ${folderName(j.cwd)}` : 'The job', doing: 'is not finished' })
   return list
 }
 

@@ -51,7 +51,7 @@ export function Problem({ card, target }: { card: Card; target?: string | null }
 }
 
 /** Whether the lead of a running job deals with a card. */
-export const isLed = (s: State, card: Card) => !!card.job && !card.lead && s.job?.id === card.job
+export const isLed = (s: State, card: Card) => !!card.job && !card.lead && s.jobs.some((j) => j.id === card.job)
 
 /** What can be done with finished work. */
 export function FinishButtons({ card, target, worktree, refresh }: { card: Card; target?: string | null; worktree?: Worktree; refresh: () => Promise<void> }) {
@@ -67,7 +67,7 @@ export function FinishButtons({ card, target, worktree, refresh }: { card: Card;
         <button onClick={() => ask(pane.id, COMMIT_PROMPT, 'Asked the agent to commit. Merge once it has finished.')}>Ask to commit</button>
       )}
       {pane && conflict && (
-        <button onClick={() => card.lead ? actions.tellLead(`Merging the job into ${conflict.target} conflicts in ${conflict.files.join(', ')}. Add a task that merges ${conflict.target} into its own branch and resolves this so that both sides are kept. Then finish the job again.`) : ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
+        <button onClick={() => card.lead ? actions.tellLead(card.id, `Merging the job into ${conflict.target} conflicts in ${conflict.files.join(', ')}. Add a task that merges ${conflict.target} into its own branch and resolves this so that both sides are kept. Then finish the job again.`) : ask(pane.id, resolvePrompt(conflict.target), 'Asked the agent to resolve the conflict. Merge again once it has finished.')}>Ask to resolve</button>
       )}
       {worktree && worktree.ahead > 0 && !worktree.changed && (
         <button

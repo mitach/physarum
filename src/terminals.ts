@@ -65,7 +65,7 @@ api.onAgentEvent((id, event) => live.get(id)?.report(event))
 api.onAgentTask((id, task) => actions.taskFromAgent(id.split(':')[0], task))
 api.onNotificationClick((open) => {
   if (open === 'night') useStore.setState({ dialog: 'night' })
-  else if (open === 'job') useStore.setState({ dialog: 'job' })
+  else if (open.startsWith('job:')) actions.openJob(open.slice(4))
   else actions.reveal(open)
 })
 

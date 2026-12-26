@@ -104,7 +104,7 @@ export function giveCard(cardId: string, paneId: string): void {
   if (card.pane && paneOf(s, card.pane.id) && !(card.unsent && card.pane.id === paneId)) {
     return notify('This task already has an agent. Move it to To do first to give it to another one.')
   }
-  if (card.job && s.job?.id === card.job) return notify('This task is part of a job, which starts its own agents.')
+  if (card.job && s.jobs.some((j) => j.id === card.job)) return notify('This task is part of a job, which starts its own agents.')
   const current = currentCard(s.cards, paneId)
   const onTask = current && current !== card && (current.stage === 'working' || current.stage === 'waiting')
   if (!card.unsent && (onTask || obstacle(paneId)?.busy)) {
@@ -153,14 +153,14 @@ async function tryStart(cardId: string, { isolate: must, ...options }: StartOpti
   const agents = s.agents.filter((a) => a.command)
   const agent = agents.find((a) => a.id === (card.agentId ?? s.cardAgent)) ?? agents.find((a) => a.id === s.cardAgent) ?? agents[0]
   if (!agent) return 'Add an agent in Settings first.'
-  const job = card.job && s.job?.id === card.job ? s.job : null
+  const job = s.jobs.find((j) => j.id === card.job)
   if (job) {
     const waits = missing(s.cards, card)
     if (waits.length) return `It has to wait for ${waits.join(', ')}.`
     const held = heldBy(s.cards, card)
     if (held) return `${card.task} ${held}.`
     const problem = await actions.openForCard(card, agent.id, true, { ...options, note: brief(card, job), mayCommit: job.mayCommit, mayEdit: job.mayEdit, team: true })
-    if (!problem) dropMail(card.task!)
+    if (!problem) dropMail(job.id, card.task!)
     return problem
   }
   const isolate = (must || s.isolateCards || !!card.group) && (await api.gitProject(card.cwd)) !== null

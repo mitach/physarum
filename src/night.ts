@@ -32,7 +32,7 @@ export async function startNight(cards: string[], atOnce: number, until: number,
 export function endNight(reason: Night['reason']): void {
   if (!running()) return
   change({ ended: Date.now(), reason, resting: {} })
-  void api.keepAwake(!!get().job?.away).catch(() => {})
+  void api.keepAwake(get().jobs.some((j) => j.away)).catch(() => {})
   const s = get()
   const found = ofNight(s.cards, s.night!).map((c) => outcome(c, s.night!, s.activity))
   const counts = OUTCOMES.flatMap(({ id, name }) => {
