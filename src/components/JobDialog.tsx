@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { api } from '../api'
 import { startCard } from '../board'
 import { cardTitle, duration, projectKey, shortCount } from '../cards'
 import { clashing, missing, tasksOf } from '../jobplan'
 import { decide, decisions, endJob, goAway, pauseJob, resumeJob, startJob, tellLead, WHY } from '../lead'
+import { isShort } from '../memory'
 import { nextTime } from '../nightly'
 import { checksFor, takesModel } from '../review'
 import { actions, activeWorkspace, folderName, knownProjects, notify, paneOf, useStore } from '../store'
@@ -309,7 +311,7 @@ function Log({ job }: { job: Job }) {
       <h2>
         <span className="grow">What happened</span>
         <button className="link" aria-pressed={only} onClick={() => setOnly(!only)}>{only ? 'Show all' : 'Only decisions'}</button>
-        {only && list.length > 0 && <button className="link" onClick={() => void navigator.clipboard.writeText(decisions(job)).then(() => notify('Copied the decisions.'))}>Copy</button>}
+        {only && list.length > 0 && <button className="link" onClick={() => { api.writeClipboard(decisions(job)); notify('Copied the decisions.') }}>Copy</button>}
       </h2>
       <div className="job-log">
         {list.map((l, i) => <div key={job.log.length - i} className={l.by ? 'decision' : ''}><time>{clock(l.at)}</time>{l.by === 'lead' && 'The lead: '}{l.text}</div>)}
@@ -326,7 +328,7 @@ function Task({ card, job }: { card: Card; job: Job }) {
   const asking = card.pane && state.activity[card.pane.id] === 'needs-input'
   const text =
     card.lost ? `Thrown away, ${card.rival} was kept`
-    : card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : held.length ? `Waits for ${held.join(', ')}, same files` : job.level === 'steps' ? 'Ready to start' : 'Next')
+    : card.stage === 'todo' ? (waits.length ? `Waits for ${waits.join(', ')}` : held.length ? `Waits for ${held.join(', ')}, same files` : job.level === 'steps' ? 'Ready to start' : isShort(state) ? 'Waits for free memory' : 'Next')
     : card.stage === 'working' ? 'Being worked on'
     : card.stage === 'waiting' ? (asking ? 'Needs your permission' : 'Stopped')
     : card.stage === 'review' ? 'The lead reviews it'

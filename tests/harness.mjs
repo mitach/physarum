@@ -16,7 +16,7 @@ export async function start(data, env = {}) {
   const portFile = join(data, 'webview/EBWebView/DevToolsActivePort')
   rmSync(portFile, { force: true })
   const child = spawn(exe, {
-    env: { ...process.env, ...env, PHYSARUM_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }
+    env: { ...process.env, PHYSARUM_WINDOWS: join(data, 'none'), ...env, PHYSARUM_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }
   })
   const exited = once(child, 'exit')
 
@@ -87,7 +87,9 @@ export function sandbox() {
       { id: 'codex', name: 'Codex', command: `"${join(bin, 'codex.cmd')}"`, color: '#63b3a4' },
       { id: 'shell', name: 'Shell', command: '', color: '#8b9bb4' }
     ],
-    presets: [], workspaces: [], activeId: null, recentDirs: [], fontSize: 13
+    presets: [], workspaces: [], activeId: null, recentDirs: [], fontSize: 13,
+    // How much memory is free on this PC must not decide how a test goes.
+    keepFree: 0
   }
   writeFileSync(join(data, 'state.json'), JSON.stringify(seed))
   return {

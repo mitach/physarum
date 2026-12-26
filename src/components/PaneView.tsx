@@ -111,7 +111,7 @@ export function PaneView({ pane, generation, workspaceId, focused, visible, zoom
           <button className="icon" aria-label="Close pane" title={`Close${hint('close-pane')}`} onClick={() => actions.closePane(pane.id)}><Icon name="close" size={14} /></button>
         </span>
       </header>
-      {page ? <BrowserView pane={pane} visible={visible} focused={focused} /> : <div className="term" ref={host} onContextMenu={() => void session.current?.pasteClipboard()} />}
+      {page ? <BrowserView pane={pane} visible={visible} focused={focused} /> : <div className="term" ref={host} onContextMenu={() => session.current?.rightClick()} />}
       {finding && <Finder paneId={pane.id} />}
       {zone && <div className={`dropzone ${zone}`} />}
     </section>

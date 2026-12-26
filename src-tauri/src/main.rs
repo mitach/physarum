@@ -12,11 +12,13 @@ mod https;
 mod jobs;
 mod longtask;
 mod mcp;
+mod memory;
 mod phone;
 mod ptys;
 mod shells;
 mod store;
 mod usage;
+mod windows;
 mod work;
 mod worktree;
 
@@ -36,6 +38,7 @@ use longtask::LongTasks;
 use ptys::{Ptys, SpawnRequest, Spawned};
 use shells::Shell;
 use store::Store;
+use windows::{Window, Windows};
 
 /// None when the listener couldn't start. Panes still work without it.
 struct Hooks(Option<AgentHooks>);
@@ -51,6 +54,33 @@ fn load_state(store: State<Store>) -> Option<Value> {
 #[tauri::command]
 fn save_state(store: State<Store>, state: Value) -> Result<(), String> {
     store.save(&state).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn other_windows(windows: State<Windows>) -> Vec<Window> {
+    windows.find()
+}
+
+#[tauri::command(async)]
+fn window_in(windows: State<Windows>, dir: String) -> Result<Window, String> {
+    windows.look(Path::new(&dir))
+}
+
+/// What another window holds, with the files of its tasks copied over here.
+#[tauri::command(async)]
+fn take_window(windows: State<Windows>, dir: String) -> Result<Window, String> {
+    windows.take(Path::new(&dir))
+}
+
+/// Set its data aside once this window has saved it.
+#[tauri::command(async)]
+fn retire_window(windows: State<Windows>, dir: String) -> Result<String, String> {
+    windows.retire(Path::new(&dir))
+}
+
+#[tauri::command]
+fn data_folder(windows: State<Windows>) -> String {
+    windows.own.to_string_lossy().into_owned()
 }
 
 /// The file is the request's body, which avoids encoding it as JSON.
@@ -227,6 +257,12 @@ fn stop_job(jobs: State<Jobs>, id: String) {
     jobs.stop(&id);
 }
 
+/// How much memory is free, and with `panes` also what each of them uses.
+#[tauri::command(async)]
+fn memory_left(ptys: State<Ptys>, panes: bool) -> Option<memory::Memory> {
+    memory::look(&if panes { ptys.programs() } else { vec![] })
+}
+
 /// Show a Windows notification. Clicking it brings the pane forward.
 #[tauri::command(async)]
 fn notify(app: AppHandle, title: String, body: String, pane: String) -> Result<(), String> {
@@ -309,6 +345,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
+            other_windows,
+            window_in,
+            take_window,
+            retire_window,
+            data_folder,
             save_attachment,
             keep_attachments,
             list_shells,
@@ -335,6 +376,7 @@ fn main() {
             work_since,
             open_report,
             keep_awake,
+            memory_left,
             answer_call,
             notify,
             browser::browser_open,
@@ -361,6 +403,16 @@ fn main() {
             };
             std::fs::create_dir_all(&dir)?;
             app.manage(Store::new(&dir));
+            // Tests must not find the windows of whoever runs them.
+            app.manage(match std::env::var_os("PHYSARUM_WINDOWS") {
+                Some(beside) => Windows { own: dir.clone(), usual: None, beside: vec![beside.into()] },
+                None => Windows {
+                    own: dir.clone(),
+                    usual: app.path().app_data_dir().ok().zip(app.path().app_local_data_dir().ok()),
+                    // Beside the program's folder, and beside this window's own.
+                    beside: std::env::current_exe().ok().iter().filter_map(|exe| exe.parent()?.parent()).chain(test_dir.as_deref().and_then(Path::parent)).map(Path::to_path_buf).collect(),
+                },
+            });
             // Only tests talk to another server than Telegram's.
             let server = test_dir.as_ref().and_then(|_| std::env::var("PHYSARUM_TELEGRAM").ok());
             app.manage(phone::Phone::new(dir.join("phone.bin"), server));

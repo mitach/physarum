@@ -21,11 +21,15 @@ import { TaskDialog } from './components/TaskDialog'
 import { ChoresDialog } from './components/ChoresDialog'
 import { Inbox } from './components/Inbox'
 import { ReportDialog } from './components/ReportDialog'
+import { JoinDialog } from './components/JoinDialog'
+import { MemoryDialog } from './components/MemoryDialog'
 import { UsageDialog } from './components/UsageDialog'
 import { TeamDialog } from './components/TeamDialog'
 import { TemplatesDialog } from './components/TemplatesDialog'
 import { WorkspaceView } from './components/WorkspaceView'
 import { commandFor } from './commands'
+import { api } from './api'
+import { copyMarked, marked } from './copying'
 import { activeWorkspace, useStore } from './store'
 import { TerminalSession } from './terminals'
 
@@ -78,11 +82,23 @@ export function App() {
   useEffect(() => {
     const isField = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyC' && e.ctrlKey && !e.altKey && !isField(e.target) && copyMarked()) return e.preventDefault()
+      // Marked text keeps the terminal from taking the keyboard back. Typing ends that.
+      if (!e.ctrlKey && !e.altKey && e.key.length === 1 && document.activeElement === document.body && marked()) {
+        getSelection()?.removeAllRanges()
+        const { focused } = activeWorkspace(useStore.getState()) ?? {}
+        if (focused) TerminalSession.forPane(focused)?.term.focus()
+      }
       const editing = isField(e.target) && /^Key[ACVXYZ]$/.test(e.code)
       if (/^F\d+$/.test(e.key) || (e.ctrlKey && !e.altKey && !editing && /^(Key|Digit|Equal|Minus)/.test(e.code))) e.preventDefault()
     }
     const onMenu = (e: MouseEvent) => {
-      if (!isField(e.target) || (e.target as HTMLElement).closest('.term')) e.preventDefault()
+      if (isField(e.target) && !(e.target as HTMLElement).closest('.term')) return
+      // Cards, tabs and panes have a menu of their own.
+      const own = e.defaultPrevented
+      e.preventDefault()
+      const text = marked()
+      if (text.trim() && !own) useStore.setState({ menu: { label: 'Text', x: e.clientX, y: e.clientY, groups: [{ items: [{ label: 'Copy', icon: 'copy', keys: 'Ctrl+KeyC', run: () => api.writeClipboard(text) }] }] } })
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('contextmenu', onMenu)
@@ -104,6 +120,8 @@ export function App() {
         const s = useStore.getState()
         const at = document.activeElement
         if (s.dialog || s.confirmClose || s.closing === 'asked' || s.fullBoard || s.menu || at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return
+        // Focusing the terminal would unmark text that is about to be copied.
+        if (marked()) return
         // Losing the focus would take the question back.
         if (at?.matches('[data-asking]')) return
         const pane = activeWorkspace(s)?.focused
@@ -143,6 +161,8 @@ export function App() {
       {dialog === 'chores' && <ChoresDialog />}
       {dialog === 'report' && <ReportDialog />}
       {dialog === 'usage' && <UsageDialog />}
+      {dialog === 'join' && <JoinDialog />}
+      {dialog === 'memory' && <MemoryDialog />}
       {dialog === 'task' && <TaskDialog />}
       {dialog === 'shortcuts' && <Shortcuts />}
       {confirmClose && <ConfirmClose id={confirmClose} />}

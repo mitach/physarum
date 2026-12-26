@@ -20,7 +20,7 @@ use crate::shells::{self, Shell};
 
 /// Set when the app itself is launched from an agent's terminal. Passing these on
 /// would make each pane believe it is nested inside that session.
-pub const DROP_ENV: [&str; 7] = [
+pub const DROP_ENV: [&str; 8] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_SESSION_ID",
@@ -28,6 +28,7 @@ pub const DROP_ENV: [&str; 7] = [
     "CLAUDE_CODE_SSE_PORT",
     "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
     "PHYSARUM_DATA_DIR",
+    "PHYSARUM_WINDOWS",
 ];
 
 /// Agents redraw in many tiny writes, and every message to the window costs CPU, so
@@ -295,6 +296,12 @@ impl Ptys {
         {
             family::end(pid, &process);
         }
+    }
+
+    /// The panes with the process each began with.
+    pub fn programs(&self) -> Vec<(String, u32)> {
+        let live = self.live.lock().unwrap();
+        live.iter().filter_map(|(id, s)| Some((id.clone(), s.program.try_lock().ok()?.as_ref()?.0))).collect()
     }
 
     /// End everything, for good.

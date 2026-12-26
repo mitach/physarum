@@ -35,7 +35,7 @@ fn tools(access: Access) -> Vec<Value> {
     let note = || {
         vec![
             tool("add_note", "Share something with every agent on this job: a decision, a name, a trap, or a problem you noticed outside your task.", json!({ "text": text("What the others need to know, in a few sentences.") }), &["text"]),
-            tool("read_notes", "Read what the agents on this job have shared so far.", json!({}), &[]),
+            tool("read_notes", "Read what the agents on this job have shared so far.", json!({ "ids": { "type": "array", "items": { "type": "string" }, "description": "Only these notes, such as N3. Leave it out for all of them." } }), &[]),
         ]
     };
     if access == Access::Team {
@@ -102,6 +102,15 @@ fn tools(access: Access) -> Vec<Value> {
         tool("message_task", "Send a message to the agent of a task that has stopped: an answer to its question, or what to fix. It then goes back to work.", json!({ "id": id(), "text": text("The message.") }), &["id", "text"]),
         tool("look_at_task", "See what a task's agent is doing: the end of its terminal and its changes so far.", json!({ "id": id() }), &["id"]),
         tool("stop_task", "Interrupt a task's agent, when it is going the wrong way. Follow up with message_task or change_plan.", json!({ "id": id() }), &["id"]),
+        tool(
+            "tidy_notes",
+            "Keep the shared notes few and short, since every agent that starts reads them. A merged text replaces the notes it names.",
+            json!({
+                "merge": list(json!({ "type": "object", "properties": { "notes": ids("Ids of the notes it replaces."), "text": text("What is still worth knowing from them, in a few sentences.") }, "required": ["notes", "text"] })),
+                "drop": ids("Ids of notes that nobody needs any more.")
+            }),
+            &[],
+        ),
         tool("ask_user", "Ask the user something that you can't decide yourself. Stop after this. You get the answer as a message.", json!({ "question": text("The question, with your suggestion.") }), &["question"]),
         tool("finish_job", "Hand the job to the user for a final review, once every task is accepted and the goal is met.", json!({ "summary": text("What was done, how to try it, and anything left open."), "despite": text("Only when the checks fail for a reason older than this job: that reason."), "learned": text("What would have saved you time in this project, for the next lead. A few short lines."), "tried": text("How the result was tried, and what happened.") }), &["summary"]),
     ];

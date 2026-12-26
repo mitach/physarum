@@ -6,7 +6,9 @@ import { checkTasks, clashing, missing, readChange, readTasks, taskText, tasksOf
 import { checksFor, isSettled, plain, takesModel } from './review'
 import { MODELS } from './roles'
 import { actions, agentFor, folderName, notify, paneOf, useStore } from './store'
-import { addNote, deliver, heldBy, notesText, teamTool } from './team'
+import { isShort, mustWait, startedAgent } from './memory'
+import { inShort, isMuch, read, size, tidy } from './notes'
+import { addNote, deliver, heldBy, teamTool } from './team'
 import { TerminalSession } from './terminals'
 import { LEAD_NOTE, troubles } from './trouble'
 import type { Ask, Card, Job, JobLimits, PlannedTask } from './types'
@@ -66,7 +68,8 @@ Your tools, from the physarum server:
 - look_at_task(id), to see what an agent is doing while it works, and stop_task(id)
 - ask_user(question)
 - finish_job(summary, learned, tried)
-- add_note(text) and read_notes(), shared with all agents of the job
+- add_note(text) and read_notes(ids), shared with all agents of the job
+- tidy_notes(merge: [{notes, text}], drop), to keep those notes few and short
 
 How it works:
 1. Read the project. If the goal is unclear in a way that matters, use ask_user first.
@@ -299,7 +302,7 @@ function leadOf(id: string) {
   const stateOf = (card: Card): string => {
     const waits = missing(get().cards, card)
     if (card.lost) return `thrown away, because ${card.rival} was kept`
-    if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || (levelOf(job()!) === 'steps' ? 'waits for the user to start it' : 'starts when an agent is free')
+    if (card.stage === 'todo') return waits.length ? `waits for ${waits.join(', ')}` : heldBy(get().cards, card) || (levelOf(job()!) === 'steps' ? 'waits for the user to start it' : isShort(get()) ? 'waits until this PC has more memory free' : 'starts when an agent is free')
     if (card.stage === 'waiting') return card.pane && get().activity[card.pane.id] === 'needs-input' ? 'asks the user for permission' : 'stopped before it was done'
     return { working: 'being worked on', review: 'finished, waits for your review', done: 'accepted' }[card.stage]
   }
@@ -311,7 +314,7 @@ function leadOf(id: string) {
       `Goal:\n${jobCard()?.text}`,
       `State: ${j.state}. ${LEVELS[levelOf(j)]}`,
       list.length ? `Tasks:\n${list.join('\n')}` : 'There are no tasks yet. Use propose_plan.',
-      j.notes?.length ? `Notes:\n${notesText(j)}` : '',
+      j.notes?.length ? `Notes, shortened. read_notes shows them in full:\n${inShort(j.notes)}` : '',
       ...j.asks.map((a) => `Waiting for the user: ${a.kind}: ${short(a.text, 300)}`)
     ].filter(Boolean).join('\n\n')
   }
@@ -521,7 +524,15 @@ function leadOf(id: string) {
     },
 
     add_note: ({ text }) => addNote(job()!, 'The lead', text),
-    read_notes: () => notesText(job()!),
+    read_notes: ({ ids }) => read(job()!.notes, ids),
+
+    tidy_notes({ merge, drop }) {
+      const before = job()!.notes
+      const notes = tidy(before, merge, drop)
+      change({ notes, tidied: size(notes) })
+      note(`Tidied the notes, from ${before!.length} to ${notes.length}`, 'lead')
+      return `There are ${notes.length} notes now, with ${size(notes)} characters.`
+    },
 
     finish_job({ summary, despite, learned, tried }) {
       if (!String(summary ?? '').trim()) throw 'The summary is missing. Say what was done, how to try it, and anything left open.'
@@ -583,6 +594,14 @@ function leadOf(id: string) {
     if (found.length) change({ told, news: [...j.news, ...found] })
   }
 
+  /** Every agent that starts pays for the notes, so they are kept short. */
+  function watchNotes(j: Job): void {
+    // Not again until there is a good deal more of them.
+    if (!isMuch(j.notes) || (j.tidied !== undefined && size(j.notes) < j.tidied + 5000)) return
+    change({ tidied: size(j.notes) })
+    news(`The shared notes have grown to ${j.notes!.length}, with ${size(j.notes)} characters. When you have a moment, read them with read_notes and shorten them with tidy_notes: merge what belongs together into one short note, and drop what is out of date or only concerned tasks that are accepted. Keep every decision, name and trap that a coming task needs.`)
+  }
+
   /** Point the lead to tasks that aren't getting anywhere. */
   function lookForTrouble(j: Job): void {
     for (const card of tasks()) {
@@ -628,6 +647,7 @@ function leadOf(id: string) {
     deliver(job()!)
     report(job()!)
     lookForTrouble(job()!)
+    watchNotes(job()!)
     for (const c of [card, ...tasks()]) {
       // Restarting is the only safe way on: its terminal may be showing a menu about the limit.
       const pane = c.pane?.id
@@ -655,9 +675,11 @@ function leadOf(id: string) {
     if (j.state !== 'working' || levelOf(j) === 'steps' || get().busy) return
     if (tasks().filter(isBusy).length >= j.atOnce) return
     const { jobs, cards, leadsAtOnce } = get()
-    if (leadsAtOnce && cards.filter((c) => !c.lead && isBusy(c) && jobs.some((x) => x.id === c.job)).length >= leadsAtOnce) return
+    const atWork = cards.filter((c) => !c.lead && isBusy(c) && jobs.some((x) => x.id === c.job)).length
+    if ((leadsAtOnce && atWork >= leadsAtOnce) || mustWait(get(), atWork)) return
     const next = byPriority(tasks().filter((c) => c.stage === 'todo' && !missing(get().cards, c).length && !clashing(get().cards, c).length))[0]
     if (!next) return
+    startedAgent()
     const problem = await startCard(next.id, { quiet: true })
     if (problem && job()) {
       pauseJob('you')

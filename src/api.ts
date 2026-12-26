@@ -3,11 +3,19 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { Repo } from './report'
 import type { Used } from './spending'
-import type { AgentEvent, Bounds, Buttons, Conflict, PageEvent, PaneOutput, PhoneLink, Said, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
+import type { AgentEvent, Bounds, Buttons, Conflict, OtherWindow, PageEvent, PaneOutput, PhoneLink, Said, SavedState, Shell, SpawnRequest, Tokens, Worktree } from './types'
 
 /** Everything the page asks of the Rust side. */
 export const api = {
   loadState: () => invoke<SavedState | null>('load_state'),
+  /** Other Physarum windows on this PC, and the one in a folder. */
+  otherWindows: () => invoke<OtherWindow[]>('other_windows'),
+  windowIn: (dir: string) => invoke<OtherWindow>('window_in', { dir }),
+  /** What a closed window holds. The files of its tasks are copied here. */
+  takeWindow: (dir: string) => invoke<OtherWindow>('take_window', { dir }),
+  /** Set its data aside, and return where it is now. */
+  retireWindow: (dir: string) => invoke<string>('retire_window', { dir }),
+  dataFolder: () => invoke<string>('data_folder'),
   saveState: (state: SavedState) => invoke<void>('save_state', { state }),
   /** Keep a copy of a file for a task, and return its path. */
   async saveAttachment(folder: string, file: File): Promise<string> {
@@ -47,6 +55,8 @@ export const api = {
   workSince: (dirs: string[], from: number, countLines: boolean) => invoke<Repo[]>('work_since', { dirs, from, countLines }),
   /** Save a page, show it in the browser, and return its path. */
   openReport: (name: string, html: string) => invoke<string>('open_report', { name, html }),
+  /** In bytes. `panes` also counts what each pane's programs use, by its process's id. */
+  memory: (panes: boolean) => invoke<{ free: number; total: number; panes: Record<string, number> } | null>('memory_left', { panes }),
   /** Stop Windows from going to sleep. */
   keepAwake: (on: boolean) => invoke<void>('keep_awake', { on }),
 

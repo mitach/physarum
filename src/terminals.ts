@@ -7,6 +7,7 @@ import { Terminal } from '@xterm/xterm'
 import { alert, alertPhone, type Alert } from './alerts'
 import { isLocal } from './address'
 import { api } from './api'
+import { copiedBy } from './copying'
 import { cardTitle, currentCard } from './cards'
 import { askPhone } from './phone'
 import { actions, activeWorkspace, agentFor, paneName, useStore } from './store'
@@ -119,6 +120,13 @@ export class TerminalSession {
     this.term.loadAddon(this.fit)
     this.term.loadAddon(this.search)
     this.term.loadAddon(new WebLinksAddon((e, url) => (isLocal(url) && !e.ctrlKey ? actions.browse(url, this.paneId) : api.openExternal(url))))
+    // Claude and others copy by asking the terminal to. Only the one in use may, or agents
+    // at work elsewhere would replace what was just copied.
+    this.term.parser.registerOscHandler(52, (data) => {
+      const text = document.hasFocus() && host.contains(document.activeElement) ? copiedBy(data) : null
+      if (text) api.writeClipboard(text)
+      return true
+    })
     this.term.open(host)
     this.term.attachCustomKeyEventHandler((e) => this.onKey(e))
     this.term.onData((data) => {
@@ -256,6 +264,13 @@ export class TerminalSession {
       return false
     }
     return true
+  }
+
+  /** A right click copies what is marked, and pastes otherwise. */
+  rightClick(): void {
+    if (!this.term.hasSelection()) return void this.pasteClipboard()
+    api.writeClipboard(this.term.getSelection())
+    this.term.clearSelection()
   }
 
   async pasteClipboard(): Promise<void> {

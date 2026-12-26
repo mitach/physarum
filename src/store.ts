@@ -4,6 +4,7 @@ import type { Plan } from './plan'
 import { follow, forgetWorktree, moveCard, promptFor, remember, retire, sameProject, stamp, uniqueProjects } from './cards'
 import type { Agent, AgentEvent, Card, Conflict, Job, Pane, PhoneLink, Preset, SavedState, Shell, Stage, Template, Tree, Workspace, Worktree } from './types'
 import type { OpenMenu } from './components/Menu'
+import { atRest, bothLead, join } from './joining'
 import { DEFAULT_ROLES } from './roles'
 import { applyTheme } from './themes'
 import { LEAD_NOTE } from './trouble'
@@ -12,7 +13,7 @@ import { grid, ids, insert, move, neighbor, remove, resize, swap, type Edge } fr
 
 /** attention: finished, or asking for something, while you were elsewhere. */
 export type Status = 'working' | 'quiet' | 'attention' | 'exited'
-export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'report' | 'usage' | 'chores' | null
+export type Dialog = 'launcher' | 'palette' | 'settings' | 'shortcuts' | 'worktrees' | 'task' | 'review' | 'checks' | 'templates' | 'plan' | 'night' | 'job' | 'team' | 'inbox' | 'report' | 'usage' | 'memory' | 'join' | 'chores' | null
 
 export const MAX_PANES = 16
 const MAX_LOG = 200
@@ -87,6 +88,8 @@ export interface State extends SavedState {
   noticeUndo: boolean
   /** What was closed or deleted last and can come back, such as "the tab demo". */
   undoable: string | null
+  /** What this PC has, in bytes. */
+  memory: { free: number; total: number } | null
   /** The connected phone. */
   phoneLink: PhoneLink | null
   /** Shown while something slow happens. */
@@ -119,6 +122,8 @@ export const useStore = create<State>()(() => ({
   night: null,
   jobs: [],
   leadsAtOnce: 0,
+  keepFree: 1,
+  memory: null,
   jobOpen: null,
   alerts: DEFAULT_ALERTS,
   phone: { away: true, answers: false },
@@ -819,6 +824,27 @@ export const actions = {
     if (get().status[paneId] === 'attention') actions.setStatus(paneId, 'quiet')
   },
 
+  /** Bring in what another window holds. Returns what went wrong, if anything. */
+  async joinWindow(dir: string, name: string): Promise<string | undefined> {
+    const { state } = await api.takeWindow(dir)
+    const both = bothLead(get(), state)
+    if (both.length) return `Both windows have a lead for ${both.map(folderName).join(', ')}. End one of the two jobs first.`
+    const own = await api.dataFolder()
+    const before = snapshot(get())
+    set(join(before, { ...state, ...atRest(state, LEAD_NOTE) }, name, dir, own))
+    // Only once it is safe here may it go there.
+    try {
+      await save()
+      await api.retireWindow(dir)
+    } catch (e) {
+      // Otherwise both windows could start the same agents.
+      set({ agents: before.agents, workspaces: before.workspaces, cards: before.cards, jobs: before.jobs, presets: before.presets, chores: before.chores, roles: before.roles, templates: before.templates })
+      return `Nothing was brought in. ${e}`
+    }
+    notify(`Brought in ${name}. Its leads are paused until you press Continue.`)
+    return undefined
+  },
+
   open(dialog: Dialog): void {
     // A task needs a project to belong to.
     if ((dialog === 'task' || dialog === 'plan' || dialog === 'job') && !activeWorkspace() && !get().recentDirs.length) dialog = 'launcher'
@@ -870,6 +896,7 @@ const snapshot = (s: State): SavedState => ({
   night: s.night,
   jobs: s.jobs,
   leadsAtOnce: s.leadsAtOnce,
+  keepFree: s.keepFree,
   alerts: s.alerts,
   phone: s.phone
 })
@@ -877,19 +904,9 @@ const snapshot = (s: State): SavedState => ({
 /** Load saved state, then write changes back shortly after they happen. */
 export async function hydrate(): Promise<void> {
   const [loaded, shells] = await Promise.all([api.loadState(), api.listShells()])
-  // Until version 0.12 there was only one job.
-  const { job: only, ...saved } = (loaded ?? {}) as SavedState & { job?: Job | null }
-  const jobs = (saved.jobs ?? (only ? [only] : [])).map((j) => ({ ...j, asks: j.asks.map((a) => ({ ...a, job: j.id })) }))
+  const { job, ...saved } = (loaded ?? {}) as SavedState & { job?: Job | null }
   // Agents and checks stop with the app, so nothing is running yet.
-  const cards = (saved.cards ?? []).map((c): Card => ({
-    ...c,
-    stage: c.stage === 'working' ? 'waiting' : c.stage,
-    // Version 0.5 only saved whether it was unsent. Until version 0.12, a task that was too long
-    // stayed unsent for good, even after the lead had told its agent what to do.
-    unsent: !saved.jobs && c.job && c.history?.some((h) => h.note === LEAD_NOTE) ? undefined : c.unsent && (typeof c.unsent === 'string' ? c.unsent : c.text),
-    check: c.check?.state === 'running' ? undefined : c.check,
-    aiReview: c.aiReview?.state === 'running' ? undefined : c.aiReview
-  }))
+  const { cards, jobs } = atRest({ ...saved, job }, LEAD_NOTE)
   if (loaded) set({ ...saved, jobs, cards, started: saved.activeId ? { [saved.activeId]: true } : {} })
   applyTheme(get().theme, get().accent)
   set({ ready: true, shells })
@@ -902,15 +919,6 @@ export async function hydrate(): Promise<void> {
     const last = Math.max(night.started, ...cards.filter((c) => night.cards.includes(c.id)).map((c) => c.history?.at(-1)?.at ?? 0))
     set({ night: { ...night, ended: last, reason: 'closed', resting: {} } })
   }
-
-  set((s) => ({
-    jobs: s.jobs.map((j) => {
-      const job = j.combined === 'running' ? { ...j, combined: undefined } : j
-      if (job.state === 'paused' || job.state === 'ready') return job
-      const held = (saved.cards ?? []).filter((c) => c.job === job.id && !c.lead && c.stage === 'working').map((c) => c.id)
-      return { ...job, state: 'paused', before: job.state, why: 'closed', away: undefined, held: [...new Set([...job.held, ...held])], rest: {} }
-    })
-  }))
 
   const keys = Object.keys(snapshot(get())) as (keyof SavedState)[]
   let timer: ReturnType<typeof setTimeout> | undefined

@@ -74,7 +74,7 @@ function handle(line) {
     void report('UserPromptSubmit').then(() =>
       line.startsWith('limit') ? report('StopFailure', { error: 'rate_limit', last_assistant_message: 'Usage limit reached' })
       : line.startsWith('question') ? report('PermissionRequest')
-      : new Promise((r) => setTimeout(r, 300)).then(() => report('Stop', { last_assistant_message: line.startsWith('check') ? 'Nothing to do.' : `I did: ${line}` })))
+      : new Promise((r) => setTimeout(r, line.startsWith('busy') ? 12_000 : 300)).then(() => report('Stop', { last_assistant_message: line.startsWith('check') ? 'Nothing to do.' : `I did: ${line}` })))
   }
   if (line.startsWith('The project\'s checks failed')) {
     rmSync('bad.txt')
@@ -104,6 +104,12 @@ function handle(line) {
     execFileSync('git', ['add', '-A'], { stdio: 'pipe' })
     execFileSync('git', ['commit', '-qm', 'Commit the rest'], { stdio: 'pipe' })
   }
+  // Copies the way Claude does, right away or in a moment.
+  if (verb === 'osc' || verb === 'osclater') setTimeout(() => {
+    const text = line.slice(verb.length + 1)
+    process.stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
+    appendFileSync(log, `copied:${text}\n`)
+  }, verb === 'osc' ? 0 : 900)
   if (line === 'quit') process.exit()
   if (line !== 'work') return
   let n = 0

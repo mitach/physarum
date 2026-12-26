@@ -60,6 +60,13 @@ export const canGoAuto = (q: Question): boolean => q.tool !== 'ExitPlanMode' && 
 export const AUTO = { behavior: 'allow', updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] }
 
 export const HELP = `/status  See what every agent is doing, and pick one to write to it
+/inbox  What waits for you, with buttons to answer
+/tasks  How far every project is
+/new Fix the login  Put a task on the board. Nothing starts until you say so
+/screen  See the end of an agent's terminal
+/stop  Interrupt an agent, or pause and continue a lead
+/report  What got done in the last 24 hours
+/quiet 2  No sounds for 2 hours. /quiet off ends that
 /help  This list
 
 Under a question:
@@ -75,6 +82,20 @@ export const answerWith = (q: Question, answer: string): object => ({
   behavior: 'allow',
   updatedInput: { ...q.input, answers: { [choiceOf(q)!.question]: answer } }
 })
+
+/** How long to be quiet for, in hours. 0 to end it, null when that makes no sense. */
+export function quietHours(text: string): number | null {
+  const said = text.trim().toLowerCase().replace(/\s*h(ours?)?$/, '').replace(',', '.')
+  if (!said) return 1
+  if (/^(off|stop|0)$/.test(said)) return 0
+  return /^\d+(\.\d+)?$/.test(said) && +said <= 24 ? +said : null
+}
+
+/** A command such as "/new@my_bot Fix the login", in its two parts. */
+export function commandIn(text: string): [name: string, rest: string] | null {
+  const [, name, rest] = /^\/([a-z]+)(?:@\w+)?(?:\s+([^]*))?$/i.exec(text.trim()) ?? []
+  return name ? [name.toLowerCase(), rest?.trim() ?? ''] : null
+}
 
 /** Whether to tell the phone now, later or not at all. */
 export function whenToTell(kind: string, at: number, now: number, idleSeconds: number, awayOnly: boolean): 'now' | 'later' | 'never' {

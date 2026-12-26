@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buttonsFor, choiceOf, describe, plain, whenToTell } from '../src/phonetext.ts'
+import { buttonsFor, choiceOf, commandIn, describe, plain, quietHours, whenToTell } from '../src/phonetext.ts'
 import type { Question } from '../src/types.ts'
 
 const q = (tool: string, input: Record<string, unknown>): Question => ({ id: 1, tool, input })
@@ -44,4 +44,17 @@ test('the phone is left alone while someone is at the PC', () => {
   assert.equal(when('finished', 125, 125), 'now')
   assert.equal(when('finished', 30, 10), 'later')
   assert.equal(when('finished', 300, 120), 'never', 'someone was here well after it finished')
+})
+
+test('commands are understood with what follows them', () => {
+  assert.deepEqual(commandIn('/new Fix the login\nIt fails'), ['new', 'Fix the login\nIt fails'])
+  assert.deepEqual(commandIn('/New@my_bot  Fix'), ['new', 'Fix'])
+  assert.deepEqual(commandIn('/inbox'), ['inbox', ''])
+  assert.equal(commandIn('hello /new'), null)
+  assert.equal(commandIn('/usr/bin'), null)
+})
+
+test('quiet takes hours, or off', () => {
+  assert.deepEqual(['', '2', '1,5', '3h', '8 hours', 'off', '0'].map(quietHours), [1, 2, 1.5, 3, 8, 0, 0])
+  assert.deepEqual(['25', 'tomorrow', '-1'].map(quietHours), [null, null, null])
 })

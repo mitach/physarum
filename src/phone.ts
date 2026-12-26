@@ -1,17 +1,20 @@
 import { connectPhone, type Alert } from './alerts'
 import { api } from './api'
-import { remark } from './board'
-import { cardTitle, currentCard } from './cards'
+import { remark, startCard } from './board'
+import { cardTitle, currentCard, sameProject, uniqueProjects } from './cards'
 import { matters } from './inbox'
-import { decide, tellLead } from './lead'
-import { answerWith, AUTO, buttonsFor, canGoAuto, choiceOf, describe, HELP, plain, whenToTell } from './phonetext'
-import { actions, agentFor, paneName, paneOf, useStore } from './store'
+import { tasksOf } from './jobplan'
+import { decide, pauseJob, resumeJob, tellLead } from './lead'
+import { answerWith, AUTO, buttonsFor, canGoAuto, choiceOf, commandIn, describe, HELP, plain, quietHours, whenToTell } from './phonetext'
+import { headline } from './report'
+import { recentReport } from './reporting'
+import { actions, agentFor, folderName, knownProjects, paneName, paneOf, useStore } from './store'
 import { TerminalSession } from './terminals'
 import type { Ask, Buttons, Question, Said } from './types'
 
 const get = useStore.getState
 const CHECK_MS = 10_000
-const MAX_REMEMBERED = 300
+const MAX_REMEMBERED = 600
 
 /** What a message on the phone is about, for when it is answered. */
 interface Topic {
@@ -22,6 +25,11 @@ interface Topic {
   pane?: string
   question?: Question
   ask?: Ask
+  job?: string
+  /** A task to add, or one that was added. */
+  task?: string
+  card?: string
+  projects?: string[]
   /** The user's answer is on its way, or the question is over. */
   over?: boolean
 }
@@ -37,8 +45,11 @@ interface Waiting {
 let waiting: Waiting[] = []
 
 const answers = () => get().phone.answers
+/** Until when the user wants no sounds. */
+let quietUntil = 0
 /** Only the summary makes a sound then. */
 const atNight = () => {
+  if (Date.now() < quietUntil) return true
   const { night, jobs } = get()
   return (!!night && !night.ended) || jobs.some((j) => j.away)
 }
@@ -109,7 +120,7 @@ function told(alert: Alert): void {
         if (ask) lines.push(ask.kind === 'question' ? 'Reply to this message to answer.' : 'Reply to this message to tell the lead something first.')
         else if (pane && alert.kind === 'finished') lines.push('Reply to this message to tell it what to do next.')
       }
-      send({ text: lines.filter(Boolean).join('\n\n'), pane, ask }, (key) => (ask && ask.kind !== 'question' ? [[['Approve', `${key}:yes`], ['Decline', `${key}:no`]]] : pane ? [[['Show screen', `${key}:screen`]]] : []), alert.kind !== 'night' && atNight())
+      send({ text: lines.filter(Boolean).join('\n\n'), pane, ask }, (key) => (ask && ask.kind !== 'question' ? [[['Approve', `${key}:yes`], ['Decline', `${key}:no`]]] : pane ? [[['Show screen', `${key}:screen`]]] : []), Date.now() < quietUntil || (alert.kind !== 'night' && atNight()))
     }
   })
 }
@@ -153,7 +164,36 @@ async function answer(topic: Topic, decision: object, how: string, note: string)
 }
 
 async function pressed(topic: Topic, act: string): Promise<void> {
-  const { question, ask, pane } = topic
+  const { question, ask, pane, job, task, card, projects } = topic
+  if (act === 'stop' && pane) {
+    const session = TerminalSession.forPane(pane)
+    if (!session?.hasAgent || !paneOf(get(), pane)) return say('That agent is not running any more.')
+    session.interrupt()
+    trace(pane, 'Stopped from the phone')
+    return send({ text: `Interrupted ${plain(nameOf(pane))}. Reply to this message to tell it how to go on.`, pane })
+  }
+  if (job && (act === 'pause' || act === 'go')) {
+    const now = get().jobs.find((j) => j.id === job)
+    if (!now) return say('That job is over.')
+    if (act === 'pause' ? now.state === 'paused' || now.state === 'ready' : now.state !== 'paused') return say(`Nothing to do. ${jobLine(job)}`)
+    if (act === 'pause') pauseJob(job, 'you')
+    else if ((now.why === 'time' && now.minutes) || (now.why === 'tokens' && now.maxTokens)) return say('It reached a limit that you set. Raise the limit on the PC first.')
+    else resumeJob(job)
+    return offerJob(job)
+  }
+  if (task && act.startsWith('put')) {
+    const cwd = projects?.[Number(act.slice(3))]
+    if (!cwd || topic.over) return say(topic.over ? 'That task was added already.' : 'That project is gone.')
+    topic.over = true
+    return addTask(cwd, task, topic)
+  }
+  if (card && act === 'start') {
+    const found = get().cards.find((c) => c.id === card)
+    if (!found || found.stage !== 'todo') return say(found ? 'That task has started already.' : 'That task is gone.')
+    if (get().busy) return say('Physarum is busy right now. Press it again in a moment.')
+    const problem = await startCard(card, { quiet: true })
+    return close(topic, problem ? `Not started. ${problem}` : 'An agent has started on it.')
+  }
   if (act === 'screen' || act === 'talk') {
     const text = pane && TerminalSession.forPane(pane)?.tail(act === 'talk' ? 12 : 30).trim()
     if (!pane || !paneOf(get(), pane)) return say('Its pane is closed.')
@@ -219,6 +259,125 @@ function status(): void {
   send({ text }, () => keys, true)
 }
 
+const agentsNow = () => {
+  const s = get()
+  return s.workspaces.flatMap((w) => (s.started[w.id] ? Object.values(w.panes) : [])).filter((p) => agentFor(s, p).command)
+}
+/** Buttons that each stand for something else. */
+function pick(text: string, list: { label: string; act: string; about: Omit<Topic, 'key' | 'text'> }[]): void {
+  const keys = list.slice(0, 20).map(({ label, act, about }): Buttons[number] => {
+    const topic: Topic = { key: crypto.randomUUID().slice(0, 13), text: '', ...about }
+    topics.push(topic)
+    return [[short(plain(label), 50), `${topic.key}:${act}`]]
+  })
+  send({ text }, () => keys, true)
+}
+
+const jobLine = (id: string): string => {
+  const s = get()
+  const job = s.jobs.find((j) => j.id === id)
+  if (!job) return ''
+  const tasks = tasksOf(s.cards, job).filter((c) => !c.lost)
+  const state = { planning: 'planning', working: 'working', paused: 'paused', ready: 'ready for your review' }[job.state]
+  return `The lead in ${plain(folderName(job.cwd))} is ${state}${tasks.length ? `, with ${tasks.filter((c) => c.stage === 'done').length} of ${tasks.length} tasks accepted` : ''}.`
+}
+const offerJob = (id: string): void => {
+  const paused = get().jobs.find((j) => j.id === id)?.state === 'paused'
+  send({ text: jobLine(id), job: id }, (key) => [[paused ? ['Continue', `${key}:go`] : ['Pause', `${key}:pause`]]], true)
+}
+
+/** Everything in the inbox. What can be answered comes as a message of its own. */
+function inbox(): void {
+  const list = matters(get())
+  if (!list.length) return say('Nothing waits for you.')
+  const line = (m: (typeof list)[number]) => `${m.project ? `${plain(folderName(m.project))}: ` : ''}${short(plain(m.title), 100)}${m.detail ? `\n${short(plain(m.detail), 200)}` : ''}`
+  const asks = list.filter((m) => m.ask).slice(0, 5)
+  const rest = list.filter((m) => !asks.includes(m))
+  for (const { ask, ...m } of asks) {
+    const lines = [line(m), short(plain(ask!.text), 1500)]
+    if (ask!.tasks) lines.push(short(ask!.tasks.map((t) => `${t.id}. ${plain(t.title)}`).join('\n'), 1500))
+    lines.push(ask!.kind === 'question' ? 'Reply to this message to answer.' : 'Reply to this message to tell the lead something first.')
+    send({ text: lines.join('\n\n'), ask }, (key) => (ask!.kind === 'question' ? [] : [[['Approve', `${key}:yes`], ['Decline', `${key}:no`]]]), true)
+  }
+  if (!rest.length) return
+  const seen = rest.slice(0, 12)
+  const more = rest.length > seen.length ? `\n\nAnd ${rest.length - seen.length} more.` : ''
+  pick(`${seen.map(line).join('\n\n')}${more}`, seen.flatMap((m) => (m.pane ? [{ label: `Screen: ${m.title}`, act: 'screen', about: { pane: m.pane } }] : [])))
+}
+
+/** How far every project is. */
+function progress(): void {
+  const s = get()
+  const names = { working: 'at work', waiting: 'stopped', review: 'in review', todo: 'to do' } as const
+  const parts = uniqueProjects(s.cards.map((c) => c.cwd)).flatMap((cwd) => {
+    const here = s.cards.filter((c) => sameProject(c.cwd, cwd) && !c.lead && !c.lost)
+    const job = s.jobs.find((j) => sameProject(j.cwd, cwd))
+    const counts = (Object.keys(names) as (keyof typeof names)[]).flatMap((stage) => {
+      const n = here.filter((c) => c.stage === stage).length
+      return n ? [`${n} ${names[stage]}`] : []
+    })
+    if (!counts.length && !job) return []
+    const now = here.filter((c) => c.stage === 'working').slice(0, 5).map((c) => `- ${short(plain(cardTitle(c)), 80)}`)
+    return [[plain(folderName(cwd)), counts.join(', '), job ? jobLine(job.id) : '', ...now].filter(Boolean).join('\n')]
+  })
+  say(short(parts.join('\n\n') || 'There are no open tasks.', 3500))
+}
+
+async function addTask(cwd: string, text: string, from?: Topic): Promise<void> {
+  const [id] = actions.addCards(cwd, [text])
+  const said = `Added to ${plain(folderName(cwd))}: ${short(plain(text.split('\n')[0]), 200)}`
+  if (from) await close(from, `Added to ${plain(folderName(cwd))}.`)
+  send({ text: said, card: id }, (key) => [[['Start it now', `${key}:start`]]], true)
+}
+function newTask(text: string): Promise<void> | void {
+  if (!text) return say('Write the task after the command, such as: /new Fix the login')
+  const s = get()
+  const open = uniqueProjects(s.workspaces.map((w) => w.cwd))
+  const projects = (open.length ? open : knownProjects()).slice(0, 20)
+  if (!projects.length) return say('No project is open in Physarum.')
+  if (projects.length === 1) return addTask(projects[0], text)
+  send({ text: `Which project is this for?\n\n${short(plain(text), 1000)}`, task: text, projects }, (key) => projects.map((p, i) => [[short(plain(folderName(p)), 50), `${key}:put${i}`]]), true)
+}
+
+function stopSomething(): void {
+  const s = get()
+  const busy = agentsNow().filter((p) => (s.status[p.id] === 'working' || s.activity[p.id] === 'working') && !p.lead)
+  const list = [
+    ...s.jobs.filter((j) => j.state !== 'ready').map((j) => ({ label: `${j.state === 'paused' ? 'Continue' : 'Pause'} the lead in ${folderName(j.cwd)}`, act: j.state === 'paused' ? 'go' : 'pause', about: { job: j.id } })),
+    ...busy.map((p) => ({ label: `Stop ${nameOf(p.id)}`, act: 'stop', about: { pane: p.id } }))
+  ]
+  if (!list.length) return say('No agent is at work.')
+  pick('What should stop? A paused lead stops its agents too.', list)
+}
+
+function quiet(text: string): void {
+  const hours = quietHours(text)
+  if (hours === null) return say('Say for how many hours, up to 24, such as /quiet 2. Or /quiet off.')
+  quietUntil = hours ? Date.now() + hours * 3600_000 : 0
+  say(hours ? `No sounds until ${new Date(quietUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Messages still arrive. /quiet off ends it.` : 'Messages make a sound again.')
+}
+
+async function report(): Promise<void> {
+  const { projects } = await recentReport(24)
+  if (!projects.length) return say('Nothing happened in the last 24 hours.')
+  const parts = projects.slice(0, 12).map((p) => {
+    const done = p.finished.slice(0, 6).map((f) => `- ${short(plain(f.title), 90)}`)
+    return [`${plain(p.name)}: ${headline(p)}`, ...done, p.finished.length > 6 ? `- and ${p.finished.length - 6} more` : ''].filter(Boolean).join('\n')
+  })
+  say(short(`The last 24 hours\n\n${parts.join('\n\n')}`, 3500))
+}
+
+const COMMANDS: Record<string, (rest: string) => Promise<void> | void> = {
+  status, inbox, tasks: progress, new: newTask, stop: stopSomething, report, quiet,
+  screen() {
+    const list = agentsNow().map((p) => ({ label: nameOf(p.id), act: 'screen', about: { pane: p.id } }))
+    if (!list.length) return say('No agents are open.')
+    pick('Whose terminal?', list)
+  },
+  help: () => say(HELP),
+  start: () => say(HELP)
+}
+
 function heard({ text, button, about }: Said): Promise<void> | void {
   if (!answers()) return
   if (button) {
@@ -227,8 +386,9 @@ function heard({ text, button, about }: Said): Promise<void> | void {
     return topic ? pressed(topic, act ?? '') : say('That message is from before Physarum was last started. Send /status to see how things are now.')
   }
   if (!text) return
-  if (/^\/?status$/i.test(text)) return status()
-  if (/^\/?(help|start)$/i.test(text)) return say(HELP)
+  // The first commands also work without the slash.
+  const command = commandIn(/^(status|help|start)$/i.test(text.trim()) ? `/${text}` : text)
+  if (command && Object.hasOwn(COMMANDS, command[0])) return COMMANDS[command[0]](command[1])
   if (text.startsWith('/')) return say(`There is no such command.\n\n${HELP}`)
   const topic = about === null ? undefined : topics.find((t) => t.message === about)
   if (topic) return wrote(topic, text)

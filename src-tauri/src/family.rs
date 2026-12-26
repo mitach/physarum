@@ -1,11 +1,13 @@
 //! Ending a program together with what it started.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
@@ -38,6 +40,13 @@ impl Process {
             return None;
         }
         Some(String::from_utf16_lossy(&name[..len as usize]).into())
+    }
+    /// What it holds in memory, in bytes.
+    fn memory(&self) -> u64 {
+        let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let mut found = PROCESS_MEMORY_COUNTERS { cb: size, ..Default::default() };
+        // SAFETY: the handle is open and `size` is that of `found`.
+        if unsafe { GetProcessMemoryInfo(self.0, &raw mut found, size) } == 0 { 0 } else { found.WorkingSetSize as u64 }
     }
     fn end(&self) {
         // SAFETY: the handle is open.
@@ -119,6 +128,36 @@ pub fn end(pid: u32, root: &Process) {
             break;
         }
     }
+}
+
+/// What programs use together with everything they started. Those that have ended are left out.
+pub fn memory(programs: &[(String, u32)]) -> HashMap<String, u64> {
+    if programs.is_empty() {
+        return HashMap::new();
+    }
+    let processes = all();
+    let mut found = HashMap::new();
+    for (name, pid) in programs {
+        let Some(root) = Process::open(*pid) else { continue };
+        let mut bytes = root.memory();
+        let mut family = vec![(*pid, root.started().unwrap_or(0))];
+        let mut i = 0;
+        while let Some(&(parent, since)) = family.get(i) {
+            i += 1;
+            for &(child, _) in processes.iter().filter(|&&(id, p)| p == parent && id != parent) {
+                if family.iter().any(|&(id, _)| id == child) {
+                    continue;
+                }
+                let Some(process) = Process::open(child) else { continue };
+                // Ids are used again, so an older process only seems to be a child.
+                let Some(started) = process.started().filter(|&s| s >= since) else { continue };
+                bytes += process.memory();
+                family.push((child, started));
+            }
+        }
+        found.insert(name.clone(), bytes);
+    }
+    found
 }
 
 #[cfg(test)]

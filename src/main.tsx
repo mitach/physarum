@@ -10,6 +10,7 @@ import { Crash } from './components/Crash'
 import { watchChores } from './caretaker'
 import { watchClosing } from './closing'
 import { watchJobs } from './lead'
+import { watchMemory } from './memory'
 import { watchNight } from './night'
 import { watchPhone } from './phone'
 import { watchCards } from './review'
@@ -20,6 +21,7 @@ createRoot(document.getElementById('root')!).render(<Crash><App /></Crash>)
 void hydrate().then(() => {
   watchClosing()
   watchCards()
+  watchMemory()
   watchNight()
   watchJobs()
   watchChores()

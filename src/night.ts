@@ -1,5 +1,6 @@
 import { alert } from './alerts'
 import { api } from './api'
+import { mustWait, startedAgent } from './memory'
 import { startCard } from './board'
 import { byPriority, currentCard, nextCard } from './cards'
 import { ofNight, OUTCOMES, outcome } from './nightly'
@@ -97,6 +98,8 @@ async function step(night: Night): Promise<void> {
   if (again) return resume(again)
   const next = waiting.find(rested)
   if (!next) return
+  if (mustWait(get(), busy.length)) return
+  startedAgent()
   const problem = await startCard(next.id, { quiet: true, isolate: true, note: NOTE, mayCommit: night.mayCommit })
   if (problem && running()) {
     actions.noteOnCard(next.id, 'Could not be started', problem)

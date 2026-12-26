@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { COMMANDS, keyLabels } from '../commands'
 import { useStore } from '../store'
 import { Icon, type IconName } from './Icon'
@@ -69,7 +70,8 @@ export function Menu({ menu }: { menu: OpenMenu }) {
     const at = all.indexOf(document.activeElement as HTMLElement)
     all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length]?.focus()
   }
-  return (
+  // Nothing outside of an open dialog can be clicked.
+  return createPortal(
     <div
       ref={ref}
       className={`menu ${menu.wide ? 'wide' : ''}`}
@@ -111,6 +113,7 @@ export function Menu({ menu }: { menu: OpenMenu }) {
           ))}
         </section>
       ))}
-    </div>
+    </div>,
+    document.querySelector('dialog:modal') ?? document.body
   )
 }

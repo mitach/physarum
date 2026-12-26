@@ -156,6 +156,13 @@ impl Phone {
                 // Telegram lists these when someone types a slash.
                 let commands = json!([
                     { "command": "status", "description": "See your agents and write to one" },
+                    { "command": "inbox", "description": "What waits for you" },
+                    { "command": "tasks", "description": "How far every project is" },
+                    { "command": "new", "description": "Put a task on the board: /new Fix the login" },
+                    { "command": "screen", "description": "See the end of an agent's terminal" },
+                    { "command": "stop", "description": "Interrupt an agent, or pause a lead" },
+                    { "command": "report", "description": "What got done in the last 24 hours" },
+                    { "command": "quiet", "description": "No sounds for a while: /quiet 2" },
                     { "command": "help", "description": "Everything you can do here" }
                 ]);
                 let _ = self.call(&token, "setMyCommands", &json!({ "commands": commands }));

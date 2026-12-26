@@ -208,6 +208,13 @@ export interface JobLimits {
   tryIt?: boolean
 }
 
+/** Something the agents on a job want each other to know. */
+export interface Note {
+  id?: string
+  by: string
+  text: string
+}
+
 /** A goal that a lead agent splits up, hands out and puts back together. */
 export interface Job extends JobLimits {
   /** Also the id of the job's card. */
@@ -227,7 +234,9 @@ export interface Job extends JobLimits {
   /** What the lead hasn't been told yet. */
   news: string[]
   /** What the agents want each other to know. */
-  notes?: { by: string; text: string }[]
+  notes?: Note[]
+  /** How many characters of notes there were when the lead was last asked to tidy them. */
+  tidied?: number
   /** Messages between agents that haven't arrived. */
   mail?: { to: string; from: string; text: string }[]
   /** When each task last stopped, as far as the lead knows. */
@@ -360,10 +369,22 @@ export interface SavedState {
   jobs: Job[]
   /** How many agents all leads together may have at work. 0 for no limit. */
   leadsAtOnce: number
+  /** Leads and the night start no more agents with less than this many GB free. 0 to never wait. */
+  keepFree: number
   /** Where to announce what. */
   alerts: Record<AlertKind, { pc: boolean; phone: boolean }>
   /** away: only disturb the phone while nobody is at this PC. answers: do what is sent from it. */
   phone: { away: boolean; answers: boolean }
+}
+
+/** Another Physarum window, by its data folder. */
+export interface OtherWindow {
+  dir: string
+  /** The one that opens without a folder of its own. */
+  usual: boolean
+  open: boolean
+  /** Until version 0.12 there was only one job. */
+  state: Pick<SavedState, 'workspaces'> & Partial<SavedState> & { job?: Job | null }
 }
 
 export interface SpawnRequest {

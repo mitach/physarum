@@ -53,7 +53,7 @@ export function openMainMenu(e: MouseEvent): void {
       },
       {
         title: 'Physarum',
-        items: [{ ...item('undo', 'undo', undoable ? `Bring back ${undoable}` : 'Undo'), disabled: !undoable }, item('palette', 'search'), item('worktrees', 'branch', 'Worktrees'), item('broadcast', 'broadcast', 'Broadcast a prompt'), item('shortcuts', 'keyboard'), item('settings', 'settings', 'Settings')]
+        items: [{ ...item('undo', 'undo', undoable ? `Bring back ${undoable}` : 'Undo'), disabled: !undoable }, item('palette', 'search'), item('worktrees', 'branch', 'Worktrees'), item('broadcast', 'broadcast', 'Broadcast a prompt'), item('join', 'add', 'Bring in another window'), item('memory', 'chart', 'Memory'), item('shortcuts', 'keyboard'), item('settings', 'settings', 'Settings')]
       }
     ]
   })
