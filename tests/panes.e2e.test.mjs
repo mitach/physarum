@@ -61,6 +61,66 @@ test('terminals out of view keep their size and draw nothing', async () => {
   assert.equal(await panes(page).count(), 4)
 })
 
+test('tabs that are left and panes that are closed leave no timers running', async () => {
+  await page.evaluate(() => {
+    const running = (window.running = new Set())
+    window.begun = 0
+    for (const kind of ['Interval', 'Timeout']) {
+      const set = window[`set${kind}`].bind(window), clear = window[`clear${kind}`].bind(window)
+      window[`set${kind}`] = (run, ...rest) => {
+        const id = set((...args) => { if (kind === 'Timeout') running.delete(id); run(...args) }, ...rest)
+        window.begun++
+        running.add(id)
+        return id
+      }
+      window[`clear${kind}`] = (id) => { running.delete(id); clear(id) }
+    }
+  })
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Control+Tab')
+    await page.waitForTimeout(150)
+  }
+  const had = await panes(page).count()
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Control+Shift+KeyS')
+    await until('a pane', async () => (await panes(page).count()) === had + 1)
+    await page.waitForTimeout(400)
+    await page.keyboard.press('Control+Shift+KeyW')
+    await until('it to go', async () => (await panes(page).count()) === had)
+  }
+  await page.waitForTimeout(3500)
+  const { begun, left } = await page.evaluate(() => ({ begun: window.begun, left: window.running.size }))
+  assert.ok(begun > 15, `${begun} were begun`)
+  // The terminals in view may each have a blinking cursor.
+  assert.ok(left <= had + 2, `${left} are still running`)
+})
+
+test('the letters kept for drawing never fill up', async () => {
+  // Past 16 pages of 512 pixels they are merged into bigger ones, and all is drawn again each time.
+  await page.evaluate(() => {
+    const create = document.createElement.bind(document)
+    window.made = []
+    document.createElement = (tag, ...rest) => {
+      const made = create(tag, ...rest)
+      if (tag === 'canvas') window.made.push(made)
+      return made
+    }
+  })
+  await page.keyboard.type('colors')
+  await page.keyboard.press('Enter')
+  await until('all colors', () => box.agents().some((a) => a.log.includes('all colors shown')), 40_000)
+  await page.waitForTimeout(1500)
+  const { kept, merged } = await page.evaluate(() => {
+    const pages = window.made.filter((c) => c.width === c.height && !c.isConnected)
+    return { kept: pages.filter((c) => c.width === 512).length, merged: pages.filter((c) => c.width > 512).length }
+  })
+  assert.ok(kept >= 12, `${kept} pages were made`)
+  assert.equal(merged, 0)
+  await page.keyboard.type('still here')
+  await page.keyboard.press('Enter')
+  await until('typing to arrive', () => box.agents().some((a) => a.log.includes('got:still here')))
+})
+
 test('typing reaches only the focused pane, broadcast reaches all', async () => {
   await page.keyboard.type('just one')
   await page.keyboard.press('Enter')

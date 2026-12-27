@@ -188,7 +188,7 @@ summary:hover { color: var(--text); }
 .job-map > div > svg path { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-linecap: round; transition: stroke 600ms, stroke-width 600ms; }
 .job-map > div > svg path.live { stroke: color-mix(in srgb, var(--signal) 35%, transparent); stroke-width: 3; }
 .job-map > div > svg path.fed { stroke: color-mix(in srgb, var(--signal) 75%, transparent); stroke-width: 4.5; }
-.job-map > div > svg path.flow { stroke: var(--signal); stroke-width: 3; stroke-dasharray: 2 22; animation: flow 1.6s linear infinite; }
+.job-map > div > svg path.flow { stroke: var(--signal); stroke-width: 3; stroke-dasharray: 2 22; animation: flow 1.6s steps(16) infinite; }
 .job-map.still > div > svg path.flow { animation-play-state: paused; }
 @keyframes flow { to { stroke-dashoffset: -48; } }
 .map-end { position: absolute; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel); color: var(--signal); }

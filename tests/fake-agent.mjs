@@ -110,6 +110,23 @@ function handle(line) {
     process.stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
     appendFileSync(log, `copied:${text}\n`)
   }, verb === 'osc' ? 0 : 900)
+  // The same letters in ever more colors, as highlighted code has over a long run.
+  if (verb === 'colors') {
+    let n = 0
+    const timer = setInterval(() => {
+      let out = '\x1b[?2026h'
+      for (let row = 0; row < 30; row++) {
+        for (let word = 0; word < 12; word++, n++) out += `\x1b[38;2;${60 + (n % 190)};${60 + ((n * 7) % 190)};${60 + ((n * 13) % 191)}mword${n % 97}`
+        out += '\x1b[0m\r\n'
+      }
+      process.stdout.write(`${out}\x1b[?2026l`)
+      if (n > 80_000) {
+        clearInterval(timer)
+        console.log('all colors shown')
+        appendFileSync(log, 'all colors shown\n')
+      }
+    }, 50)
+  }
   if (line === 'quit') process.exit()
   if (line !== 'work') return
   let n = 0

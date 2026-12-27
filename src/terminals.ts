@@ -57,6 +57,40 @@ export function setUpSoon(urgent: boolean, run: () => void): () => void {
   }
 }
 
+/**
+ * Take down a terminal's fast drawing. The addon (0.19) leaves the timer of its blinking cursor
+ * running, which keeps everything it drew with in memory and goes on drawing. With one more for
+ * each tab left and each pane closed, the window got slower by the hour.
+ */
+function takeDown(addon: WebglAddon): void {
+  const { _renderer } = addon as unknown as { _renderer?: { _cursorBlinkStateManager?: { dispose(): void } } }
+  // First, or taking it down could still start another.
+  _renderer?._cursorBlinkStateManager?.dispose()
+  addon.dispose()
+}
+
+/**
+ * The letters drawn so far, in every color, which terminals in view share. The addon merges its
+ * pages once there are 16, and from then on draws everything again for any change, for good.
+ * Agents fill that many in a long run, so everyone starts with an empty one before that.
+ */
+const MOST_PAGES = 12
+let emptying = false
+function watchLetters(addon: WebglAddon): void {
+  const { _renderer } = addon as unknown as { _renderer?: { _charAtlas?: { pages: unknown[] } } }
+  addon.onAddTextureAtlasCanvas(() => {
+    if (emptying || (_renderer?._charAtlas?.pages.length ?? 0) < MOST_PAGES) return
+    emptying = true
+    // Not in the middle of drawing. It is only gone once nobody uses it.
+    setTimeout(() => {
+      emptying = false
+      const drawn = [...live.values()].filter((s) => s.isDrawn)
+      for (const s of drawn) s.setVisible(false)
+      for (const s of drawn) s.setVisible(true)
+    })
+  })
+}
+
 const live = new Map<string, TerminalSession>()
 useStore.subscribe((now, before) => {
   if (now.theme !== before.theme || now.terminalFont !== before.terminalFont) for (const s of live.values()) s.restyle()
@@ -433,22 +467,27 @@ export class TerminalSession {
     this.fitNow()
   }
 
+  get isDrawn(): boolean {
+    return this.webgl !== null
+  }
+
   /** Browsers cap GPU contexts at about 16, so only visible panes hold one. */
   setVisible(visible: boolean): void {
     if (visible && !this.webgl) {
       try {
         const addon = new WebglAddon()
         addon.onContextLoss(() => {
-          addon.dispose()
+          takeDown(addon)
           if (this.webgl === addon) this.webgl = null
         })
         this.term.loadAddon(addon)
         this.webgl = addon
+        watchLetters(addon)
       } catch {
         this.webgl = null // xterm falls back to its DOM renderer.
       }
     } else if (!visible && this.webgl) {
-      this.webgl.dispose()
+      takeDown(this.webgl)
       this.webgl = null
     }
   }
